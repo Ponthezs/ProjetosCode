@@ -1,0 +1,32 @@
+{
+  "nome": "Monkey Meadow - Easy - Standard",
+  "_comentario": "As posições 'pos' são um PONTO DE PARTIDA. Calibre com 'python calibrar.py' (F8) escolhendo lugares livres perto da pista e cole os valores aqui.",
+  "rodada_final": 40,
+  "passos": [
+    { "acao": "colocar", "torre": "dart",  "id": "dart1",  "pos": [540, 470] },
+    { "acao": "iniciar", "acelerar": true },
+
+    { "acao": "colocar", "torre": "ninja", "id": "ninja1", "pos": [820, 540] },
+    { "acao": "upgrade", "id": "ninja1", "caminho": 1, "vezes": 2 },
+    { "acao": "upgrade", "id": "ninja1", "caminho": 3, "vezes": 2 },
+    { "acao": "upgrade", "id": "dart1",  "caminho": 2, "vezes": 2 },
+
+    { "acao": "upgrade", "id": "ninja1", "caminho": 1, "vezes": 1 },
+
+    { "acao": "colocar", "torre": "bomb",  "id": "bomb1",  "pos": [1000, 400] },
+    { "acao": "upgrade", "id": "bomb1",  "caminho": 1, "vezes": 2 },
+
+    { "acao": "upgrade", "id": "ninja1", "caminho": 1, "vezes": 1 },
+
+    { "acao": "colocar", "torre": "ninja", "id": "ninja2", "pos": [680, 700] },
+    { "acao": "upgrade", "id": "ninja2", "caminho": 1, "vezes": 2 },
+    { "acao": "upgrade", "id": "ninja2", "caminho": 3, "vezes": 2 },
+
+    { "acao": "upgrade", "id": "bomb1",  "caminho": 2, "vezes": 3 },
+    { "acao": "upgrade", "id": "ninja2", "caminho": 1, "vezes": 1 },
+
+    { "acao": "colocar", "torre": "bomb",  "id": "bomb2",  "pos": [1150, 620] },
+    { "acao": "upgrade", "id": "bomb2",  "caminho": 1, "vezes": 2 },
+    { "acao": "upgrade", "id": "bomb2",  "caminho": 2, "vezes": 3 }
+  ]
+}

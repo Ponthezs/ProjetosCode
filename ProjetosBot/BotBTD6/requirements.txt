@@ -1,0 +1,7 @@
+mss
+numpy
+opencv-python
+pytesseract
+pydirectinput
+pyautogui
+keyboard

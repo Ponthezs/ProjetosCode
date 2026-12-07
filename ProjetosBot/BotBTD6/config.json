@@ -1,0 +1,69 @@
+{
+  "_comentario": "Todas as coordenadas estão na resolução base (1920x1080). O bot converte sozinho para a sua tela, desde que ela seja 16:9.",
+  "resolucao_base": [
+    1920,
+    1080
+  ],
+  "monitor": 1,
+  "tesseract": "C:/Program Files/Tesseract-OCR/tesseract.exe",
+  "ponto_livre": [
+    960,
+    1060
+  ],
+  "_ponto_livre": "Lugar onde o bot deixa o mouse parado entre as ações (só move, não clica).",
+  "regioes_ocr": {
+    "_comentario": "[x, y, largura, altura] — use 'python calibrar.py' (F7) para conferir se estão lendo certo",
+    "dinheiro": [
+      330,
+      15,
+      330,
+      60
+    ],
+    "rodada": [
+      1370,
+      25,
+      280,
+      60
+    ]
+  },
+  "teclas": {
+    "torres": {
+      "heroi": "u",
+      "dart": "q",
+      "boomerang": "w",
+      "bomb": "e",
+      "tack": "r",
+      "ice": "t",
+      "glue": "y",
+      "sniper": "z",
+      "sub": "x",
+      "buccaneer": "c",
+      "ace": "v",
+      "heli": "b",
+      "mortar": "n",
+      "dartling": "m",
+      "wizard": "a",
+      "super": "s",
+      "ninja": "d",
+      "alchemist": "f",
+      "druid": "g",
+      "banana": "h",
+      "spike": "j",
+      "village": "k",
+      "engineer": "l"
+    },
+    "upgrade": [
+      ",",
+      ".",
+      "/"
+    ],
+    "play": "space",
+    "vender": "backspace"
+  },
+  "tempos": {
+    "entre_acoes": 0.25,
+    "intervalo_leitura": 0.5,
+    "espera_apos_compra": 0.5,
+    "max_tentativas": 240
+  }
+}
