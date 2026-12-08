@@ -34,6 +34,7 @@ from core import SystemInfo, ConversationalBrain, AppLauncher, GestureController
 from core.system import SystemStats
 from core.weather import WeatherService
 from core.tts import TTSEngine
+from core.wakeword import WakeWordListener
 from nlu.classifier import classify
 
 # ==============================================================================
@@ -62,6 +63,11 @@ def _on_voice_state_change(state, label):
 # voice_config.json ou pelo modal de configurações da GUI. Detalhes de
 # configuração e onde ouvir vozes antes de escolher: ver core/tts.py.
 tts_engine = TTSEngine(on_state_change=_on_voice_state_change)
+
+# Wake word ("Jarvis, ..."): opcional, via Porcupine. Se não estiver
+# configurado (sem pvporcupine/AccessKey), o Jarvis volta sozinho ao modo
+# antigo de sempre escutar. Ver core/wakeword.py para como configurar.
+wake_word_listener = WakeWordListener()
 
 def speak(text):
     """Fala o texto em uma thread separada, sem bloquear quem chamou."""
@@ -205,6 +211,90 @@ def _listen_loop_google(r, samplerate=16000, chunk_ms=30):
                     speaking_run = 0
                     silence_run = 0
 
+def _capture_single_command(r, samplerate=16000, chunk_ms=30, start_timeout_s=6):
+    """Grava UMA frase (usado depois de ouvir a wake word) e reconhece via
+    Google. Retorna o texto, ou None se não falou nada a tempo ou não deu
+    pra entender."""
+    chunk_samples = int(samplerate * chunk_ms / 1000)
+    silence_chunks_needed = max(1, int(r.pause_threshold * 1000 / chunk_ms))
+    min_speaking_chunks = max(1, int(r.phrase_threshold * 1000 / chunk_ms))
+    max_wait_chunks = max(1, int(start_timeout_s * 1000 / chunk_ms))
+
+    audio_q = queue.Queue()
+
+    def callback(indata, frames, time_info, status):
+        audio_q.put(bytes(indata))
+
+    frames = []
+    speaking = False
+    silence_run = 0
+    speaking_run = 0
+    waited_chunks = 0
+
+    with sd.RawInputStream(samplerate=samplerate, blocksize=chunk_samples, dtype='int16', channels=1, callback=callback):
+        while True:
+            data = audio_q.get()
+            energy = _rms16(data)
+
+            if energy > r.energy_threshold:
+                if not speaking:
+                    frames = []
+                    speaking_run = 0
+                speaking = True
+                silence_run = 0
+                speaking_run += 1
+                frames.append(data)
+            elif speaking:
+                silence_run += 1
+                frames.append(data)
+                if silence_run >= silence_chunks_needed:
+                    break
+            else:
+                waited_chunks += 1
+                if waited_chunks >= max_wait_chunks:
+                    return None
+
+    if not speaking or speaking_run < min_speaking_chunks:
+        return None
+
+    raw = b"".join(frames)
+    audio = sr.AudioData(raw, samplerate, 2)
+    try:
+        return r.recognize_google(audio, language="pt-BR").strip()
+    except sr.UnknownValueError:
+        return None
+    except sr.RequestError as e:
+        print("Aviso no serviço de voz online:", e)
+        return None
+
+def _wake_word_gated_loop(r):
+    """Só grava e reconhece um comando depois de ouvir a palavra de
+    ativação. Entre comandos, fica em espera de baixo custo (só a wake
+    word, não manda nada pro reconhecimento de voz)."""
+    def _on_waiting():
+        if window:
+            try:
+                window.evaluate_js("window.setVoiceState('listening', 'Diga \\'Jarvis\\'...');")
+            except Exception:
+                pass
+
+    while True:
+        detected = wake_word_listener.wait_for_wake_word(on_waiting=_on_waiting)
+        if not detected:
+            print("[Wake Word] Indisponível, voltando ao modo sempre-escutando.")
+            _listen_loop_google(r)
+            return
+
+        if window:
+            try:
+                window.evaluate_js("window.setVoiceState('processing', 'Pode falar...');")
+            except Exception:
+                pass
+
+        text = _capture_single_command(r)
+        if text:
+            handle_recognized_voice(text)
+
 # ==============================================================================
 # RECONHECEDOR DE VOZ AUTOMÁTICO NA INICIALIZAÇÃO
 # ==============================================================================
@@ -222,6 +312,10 @@ def start_voice_listener():
         except Exception:
             pass
 
+    use_wake_word = wake_word_listener.is_available()
+    if use_wake_word:
+        print("[Wake Word] Ativado — diga a palavra de ativação antes de cada comando.")
+
     if sr and sd:
         r = sr.Recognizer()
         r.energy_threshold = 100
@@ -229,7 +323,10 @@ def start_voice_listener():
         r.phrase_threshold = 0.1
 
         try:
-            _listen_loop_google(r)
+            if use_wake_word:
+                _wake_word_gated_loop(r)
+            else:
+                _listen_loop_google(r)
         except sr.RequestError:
             print("Sem internet para o reconhecimento online. Tentando Vosk...")
         except Exception as e:

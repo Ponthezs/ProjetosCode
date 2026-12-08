@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "keyword": "jarvis",
+  "keyword_path": "",
+  "access_key_env": "PICOVOICE_ACCESS_KEY",
+  "sensitivity": 0.5
+}
