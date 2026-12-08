@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "api_key_env": "GEMINI_API_KEY",
+  "model": "gemini-2.5-flash",
+  "use_google_search": true,
+  "max_history_turns": 8,
+  "max_output_tokens": 500,
+  "temperature": 0.9,
+  "user_name": "Senhor",
+  "persona": ""
+}

@@ -17,11 +17,27 @@ requests>=2.28.0
 audioop-lts>=0.2.1; python_version>="3.13"
 
 # Voz (core/tts.py) - edge-tts e pywin32 já eram usados pelo Jarvis.py mas
-# não estavam listados aqui; elevenlabs é opcional (só necessário se você
-# escolher o provedor "elevenlabs" em voice_config.json / na GUI).
+# não estavam listados aqui; elevenlabs e piper-tts são opcionais (só
+# necessários se você escolher esses provedores em voice_config.json / na
+# GUI - veja core/tts.py pra instruções de configuração de cada um).
+# ElevenLabs agora é o provedor padrão (voz mais natural/fluida) - sem a
+# API key configurada, cai automaticamente pro Edge TTS.
 edge-tts>=6.1.0
 pywin32>=306
 elevenlabs>=1.0.0
+piper-tts>=1.2.0
+
+# Cérebro conversacional (core/brain.py) - Gemini com busca no Google em
+# tempo real, pra conversa livre deixar de ser "padronizada" e passar a
+# pesquisar fatos de verdade antes de responder. Opcional: sem a
+# GEMINI_API_KEY configurada, o Jarvis cai pras respostas fixas de antes
+# (ver core/brain.py pra como configurar - é grátis, sem cartão).
+google-genai>=1.0.0
+
+# Palavra de ativação ("Jarvis, ...") via Porcupine - opcional (core/wakeword.py).
+# Sem isso configurado (precisa de AccessKey grátis da Picovoice, ver
+# core/wakeword.py), o Jarvis volta sozinho ao modo antigo: sempre escutando.
+pvporcupine>=3.0.0
 
 # Controle por gestos (core/gestures.py) - também já eram usados pelo
 # Jarvis.py sem estar listados aqui.
