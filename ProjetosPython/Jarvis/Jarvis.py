@@ -1,5 +1,6 @@
 import os
 import re
+import urllib.parse
 import json
 import time
 import queue
@@ -34,6 +35,9 @@ from core import SystemInfo, ConversationalBrain, AppLauncher, GestureController
 from core.system import SystemStats
 from core.weather import WeatherService
 from core.tts import TTSEngine
+from core import media, websearch, briefing, pc_agent
+from core.clap import ClapDetector
+from core.winmode import WindowModes
 from core.wakeword import WakeWordListener
 from nlu.classifier import classify
 
@@ -44,6 +48,12 @@ brain = ConversationalBrain()
 sys_stats = SystemStats()
 weather_svc = WeatherService(default_city="Maringá")
 app_launcher = AppLauncher()
+
+# Jarvis com acesso ao PC: o Gemini usa as ferramentas de core/pc_agent.py
+pc_agent.sys_stats = sys_stats
+pc_agent.app_launcher = app_launcher
+brain.pc_tools = pc_agent.TOOLS
+brain.pc_prompt = pc_agent.AGENT_PROMPT
 gesture_controller = GestureController()
 
 window = None # Instância da janela GUI (PyWebView)
@@ -85,6 +95,143 @@ def extract_city_name(text):
 # ==============================================================================
 # LÓGICA DE PROCESSAMENTO DE INTENÇÕES
 # ==============================================================================
+_welcome_music_at = 0.0
+_welcome_running = False
+music_panel_active = False
+
+def play_song(song):
+    """Toca no player do painel (gui/music.js); sem GUI, abre no navegador."""
+    global music_panel_active
+    if window:
+        try:
+            window.evaluate_js(f"window.playMusic({json.dumps(song)});")
+            music_panel_active = True
+            return
+        except Exception as e:
+            print("Aviso ao tocar no painel, abrindo no navegador:", e)
+    media.open_in_browser(song=song)
+
+def music_control(cmd):
+    """Manda o comando pro player do painel. False se ele não estiver tocando."""
+    if not (window and music_panel_active):
+        return False
+    try:
+        return bool(window.evaluate_js(f"window.musicControl({json.dumps(cmd)});"))
+    except Exception as e:
+        print("Aviso no controle do player:", e)
+        return False
+
+
+def _show_jarvis_message(text):
+    if window and text:
+        try:
+            window.evaluate_js(f"window.addMessage('jarvis', {json.dumps(text)});")
+        except Exception:
+            pass
+
+def welcome_sequence():
+    """Palma dupla 👏👏, nesta ordem:
+    Back in Black de fundo -> boas-vindas + temperatura -> notícias de
+    tecnologia + bolsa -> "O que teremos para hoje?"."""
+    global _welcome_music_at, _welcome_running
+    if _welcome_running:
+        return
+    _welcome_running = True
+    try:
+        _welcome_sequence_inner()
+    finally:
+        _welcome_running = False
+
+def _welcome_sequence_inner():
+    set_window_mode("full")
+    cfg = clap_detector.config
+    city = cfg.get("city", "Maringá")
+    global _welcome_music_at
+    # não recomeça a música se ela foi aberta há pouco
+    if time.time() - _welcome_music_at > 300:
+        vid = media.extract_video_id(cfg.get("music_url", "pAgnJDJN4VA")) or "pAgnJDJN4VA"
+        song = media.video_info(vid)
+        song["title"] = song["title"] or "Back in Black"
+        play_song(song)
+        _welcome_music_at = time.time()
+
+    # boletim (notícias + bolsa) já vai sendo preparado em paralelo
+    briefing_result = {}
+    def _prepare_briefing():
+        try:
+            briefing_result["text"] = briefing.build_briefing(brain) if cfg.get("briefing", True) else ""
+        except Exception as e:
+            print("Aviso ao montar o boletim:", e)
+            briefing_result["text"] = ""
+    briefing_thread = threading.Thread(target=_prepare_briefing, daemon=True)
+    briefing_thread.start()
+
+    w_data = weather_svc.get_weather(city=city)
+    if window:
+        try:
+            window.evaluate_js(f"window.updateWeather({json.dumps(w_data)});")
+        except Exception:
+            pass
+
+    time.sleep(2.5)  # deixa a música começar antes de falar
+    temp = str(w_data.get("temp", "")).replace("°C", "").replace("°", "").strip()
+    desc = str(w_data.get("desc", "")).strip().lower()
+    greeting = f"Bem-vindo, senhor. Lá fora, em {w_data.get('city', city)}, faz {temp} graus"
+    greeting += f", com {desc}." if desc else "."
+    _show_jarvis_message(greeting)
+    tts_engine.speak(greeting)  # direto (bloqueante) pra garantir a ordem das falas
+
+    briefing_thread.join(timeout=15)
+    closing = (briefing_result.get("text") or "").strip()
+    closing = (closing + " " if closing else "") + "O que teremos para hoje?"
+    _show_jarvis_message(closing)
+    tts_engine.speak(closing)
+
+clap_detector = ClapDetector(on_double_clap=welcome_sequence, is_muted=lambda: tts_engine.is_busy() or _welcome_running)
+
+def _search_and_reply(query):
+    """Roda a pesquisa web em segundo plano e fala/mostra o resultado."""
+    reply, links = websearch.answer(query, brain=brain)
+    if links:
+        print("[Pesquisa] Fontes:", ", ".join(links[:3]))
+    speak(reply)
+    if window:
+        try:
+            window.evaluate_js(f"window.addMessage('jarvis', {json.dumps(reply)});")
+        except Exception as e:
+            print("Erro ao enviar resposta para UI:", e)
+
+_PC_WORDS = r'\b(pc|computador|m[áa]quina|notebook|cpu|processador|gpu|placa de v[íi]deo|ram|mem[óo]ria|sistema|hardware|bateria)\b'
+_PC_ASK = r'\b(temperatura|quente|esquent\w*|graus|uso|usando|utiliza\w*|consum\w*|status|desempenho|como (est[áa]|t[áa])|carga|bateria)\b'
+
+def _is_pc_status_question(t):
+    return bool(re.search(_PC_WORDS, t) and re.search(_PC_ASK, t))
+
+def _pc_status_reply(t):
+    s = sys_stats.get_stats()
+    parts = []
+    want_temp = re.search(r'temperatura|quente|esquent|graus', t)
+    want_gpu = re.search(r'gpu|placa de v', t)
+    cpu_t, gpu_t = s.get("cpu_temp"), s.get("gpu_temp")
+    want_cpu = re.search(r'cpu|processador', t)
+    if want_temp:
+        if cpu_t and (want_cpu or not want_gpu): parts.append(f"o processador está a {round(cpu_t)} graus")
+        if gpu_t and (want_gpu or not want_cpu): parts.append(f"a placa de vídeo está a {round(gpu_t)} graus")
+    else:
+        cpu = f"o processador está em {round(s['cpu_percent'])} por cento de uso"
+        if cpu_t: cpu += f", a {round(cpu_t)} graus"
+        if not want_gpu or re.search(r'pc|computador|m[áa]quina|notebook|cpu|processador', t):
+            parts.append(cpu)
+        if s.get("gpu_percent") is not None:
+            parts.append(f"a placa de vídeo em {round(s['gpu_percent'])} por cento" + (f", a {round(gpu_t)} graus" if gpu_t else ""))
+        if not want_gpu:
+            parts.append(f"a memória em {round(s['ram_percent'])} por cento")
+    if not parts:
+        return "Não consegui ler os sensores agora, senhor."
+    hot = (cpu_t or 0) >= 85 or (gpu_t or 0) >= 85
+    tail = " Está bem quente, senhor, vale ver o que está pesando." if hot else ""
+    return "Senhor, " + ", ".join(parts[:-1]) + (" e " if len(parts) > 1 else "") + parts[-1] + "." + tail
+
 def process_intent(text):
     text_clean = text.strip()
     if not text_clean:
@@ -96,16 +243,63 @@ def process_intent(text):
     response = ""
     t_lower = text_clean.lower()
 
+    # 0. CONFIRMAÇÃO de ação perigosa pedida antes ("confirma" / qualquer outra coisa cancela)
+    if pc_agent.has_pending():
+        response = pc_agent.resolve_pending(text_clean)
+
+    # 0b. STATUS DO PC ("temperatura da máquina", "como tá o uso do pc")
+    elif _is_pc_status_question(t_lower):
+        response = _pc_status_reply(t_lower)
+
     # 1. CONTROLE POR GESTOS DA WEBCAM
-    if any(k in t_lower for k in ['ativar gestos', 'ligar gestos', 'iniciar gestos', 'controle por gestos']):
+    # (o "desativar" vem primeiro: "desativar gestos" contém "ativar gestos")
+    elif re.search(r'\b(desativ\w*|deslig\w*|par[ae]r?|encerr\w*|fech\w*|tir\w*|sem)\b.{0,15}\bgestos?\b', t_lower):
+        gesture_controller.stop()
+        response = "Controle por gestos desativado, senhor."
+    elif re.search(r'\b(ativ\w*|lig\w*|inici\w*|abr\w*)\b.{0,15}\bgestos?\b', t_lower) or 'controle por gestos' in t_lower:
         gesture_controller.start()
         response = "Controle por gestos da webcam ativado com sucesso, senhor!"
-    elif any(k in t_lower for k in ['desativar gestos', 'desligar gestos', 'parar gestos']):
-        gesture_controller.stop()
-        response = "Controle por gestos desativado."
+
+    # 1a. CANAL DO YOUTUBE ("abre o canal do Felipe Neto")
+    elif (channel_name := media.parse_channel_request(text_clean)):
+        channel = media.find_channel(channel_name)
+        if channel:
+            webbrowser.open(channel["url"])
+            response = f"Abrindo o canal {channel['title']} no YouTube, senhor."
+        else:
+            webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(channel_name))
+            response = f"Não encontrei o canal {channel_name}, abri a busca no YouTube."
+
+    # 1b. CONTROLE DE MÚSICA (pausar/próxima/anterior) e TOCAR MÚSICA
+    elif (control := media.parse_control(t_lower)):
+        cmd, key, response = control
+        if not music_control(cmd):
+            media.press_media_key(key)
+    elif (song_query := media.parse_play_request(text_clean)):
+        song = media.find_song(song_query)
+        if song:
+            play_song(song)
+            response = f"Tocando {song['title']}, senhor."
+        else:
+            media.open_in_browser(query=song_query)
+            response = f"Não achei exatamente {song_query}, abri a busca no YouTube Music."
+
+    # 1c. PESQUISA NA INTERNET (responde em segundo plano, falando o resultado)
+    elif (query := websearch.parse_search_request(text_clean)):
+        threading.Thread(target=_search_and_reply, args=(query,), daemon=True).start()
+        response = f"Pesquisando sobre {query}, senhor."
+
+    # 1d. PAINEL x ILHA
+    elif re.search(r'\b(abr\w*|mostr\w*|exib\w*|expand\w*)\b.{0,12}\b(painel|hud|interface|tela cheia)\b', t_lower):
+        set_window_mode("full")
+        response = "Painel aberto, senhor."
+    elif re.search(r'\bmodo ilha\b|\b(fech\w*|minimiz\w*|recolh\w*|escond\w*)\b.{0,12}\b(painel|hud|interface)\b', t_lower):
+        set_window_mode(compact_mode())
+        response = "Às ordens, senhor."
 
     # 2. FECHAR APLICATIVOS OU JOGOS
-    elif any(k in t_lower for k in ['fechar', 'fecha', 'feche', 'encerrar', 'encerre', 'desligar']):
+    elif any(k in t_lower for k in ['fechar', 'fecha', 'feche', 'encerrar', 'encerre', 'desligar']) \
+            and not re.search(r'\b(pc|computador|m[áa]quina|notebook|windows)\b', t_lower):
         close_res = app_launcher.close(text_clean)
         if close_res:
             response = close_res
@@ -113,7 +307,7 @@ def process_intent(text):
             response = f"Tentando fechar {text_clean}."
 
     # 3. ABRIR APLICATIVOS OU JOGOS DIRETO
-    elif any(k in t_lower for k in ['abrir', 'abra', 'iniciar', 'executar', 'inicia', 'abre', 'jogar']) or app_launcher.launch(text_clean):
+    elif re.search(r'\b(abrir|abra|abre|iniciar|inicia|executar|jogar)\b', t_lower):
         app_response = app_launcher.launch(text_clean)
         if app_response:
             response = app_response
@@ -169,6 +363,9 @@ def _listen_loop_google(r, samplerate=16000, chunk_ms=30):
     audio_q = queue.Queue()
 
     def callback(indata, frames, time_info, status):
+        # ignora o microfone enquanto o Jarvis fala (senão ele ouve a si mesmo)
+        if tts_engine.is_busy():
+            return
         audio_q.put(bytes(indata))
 
     print("[STT Automatico] Microfone (sounddevice) ativado e escutando instantaneamente!")
@@ -223,6 +420,9 @@ def _capture_single_command(r, samplerate=16000, chunk_ms=30, start_timeout_s=6)
     audio_q = queue.Queue()
 
     def callback(indata, frames, time_info, status):
+        # ignora o microfone enquanto o Jarvis fala (senão ele ouve a si mesmo)
+        if tts_engine.is_busy():
+            return
         audio_q.put(bytes(indata))
 
     frames = []
@@ -319,7 +519,7 @@ def start_voice_listener():
     if sr and sd:
         r = sr.Recognizer()
         r.energy_threshold = 100
-        r.pause_threshold = 0.6
+        r.pause_threshold = 0.5
         r.phrase_threshold = 0.1
 
         try:
@@ -358,23 +558,105 @@ def start_voice_listener():
     except Exception as e:
         print(f"Aviso no loop Vosk: {e}")
 
-def handle_recognized_voice(recognized_text):
-    print(f"[Voz Reconhecida]: {recognized_text}")
+# ==============================================================================
+# PALAVRA DE ATIVAÇÃO ("Jarvis, ...") + MODO ILHA
+# ==============================================================================
+def _load_assistant_config():
+    cfg = {"require_wake_word": True, "wake_words": ["jarvis", "jarbas", "javis"],
+           "follow_up_sec": 8, "awake_timeout_sec": 8, "start_mode": "island"}
+    try:
+        with open("assistant_config.json", "r", encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    except Exception:
+        pass
+    return cfg
+
+assistant_cfg = _load_assistant_config()
+_WAKE_RE = re.compile(r"\b(?:" + "|".join(map(re.escape, assistant_cfg["wake_words"])) + r")\b[\s,.!?:]*", re.IGNORECASE)
+_awake_until = 0.0
+win_modes = WindowModes()
+
+def _js(code):
     if window:
         try:
-            safe_text = recognized_text.replace("'", "\\'").replace('"', '\\"')
-            window.evaluate_js(f"window.addMessage('user', '{safe_text}');")
-            window.evaluate_js("window.setVoiceState('processing', 'Processando...');")
+            return window.evaluate_js(code)
         except Exception as e:
-            print("Erro ao atualizar JS:", e)
+            print("Aviso ao atualizar a GUI:", e)
 
-    answer = process_intent(recognized_text)
-    if window and answer:
+def set_window_mode(mode):
+    """Troca entre ilha / ilha expandida / painel completo."""
+    if not window or mode == win_modes.mode:
+        return win_modes.mode
+    from core.winmode import SIZES
+    cur = SIZES.get(win_modes.mode, (9999, 9999))
+    new = SIZES.get(mode, (9999, 9999))
+    if new[0] * new[1] >= cur[0] * cur[1]:
+        win_modes.set_mode(mode)      # crescendo: aumenta a janela antes de trocar o visual
+        _js(f"window.setMode({json.dumps(mode)});")
+    else:
+        _js(f"window.setMode({json.dumps(mode)});")  # encolhendo: troca o visual antes
+        win_modes.set_mode(mode)
+    return mode
+
+def _minimize_watcher():
+    """Minimizou a janela (barra de tarefas, Win+D...)? Volta como ilha no topo."""
+    while True:
+        time.sleep(0.5)
         try:
-            safe_ans = answer.replace("'", "\\'").replace('"', '\\"')
-            window.evaluate_js(f"window.addMessage('jarvis', '{safe_ans}');")
+            if win_modes.is_minimized():
+                target = compact_mode()
+                if win_modes.mode == target:
+                    win_modes.set_mode(target)   # só restaura no lugar
+                else:
+                    set_window_mode(target)
         except Exception as e:
-            print("Erro ao enviar resposta para UI:", e)
+            print("Aviso no vigia da ilha:", e)
+
+def compact_mode():
+    """Ilha recolhida: com mini player se tiver música no painel."""
+    return "music" if music_panel_active else "island"
+
+def _set_awake(on):
+    global _awake_until
+    _awake_until = time.time() + float(assistant_cfg.get("awake_timeout_sec", 8)) if on else 0.0
+    _js(f"window.islandWake && window.islandWake({'true' if on else 'false'});")
+
+def _extract_command(text):
+    """Aplica a palavra de ativação. Devolve o comando a executar, "" se só
+    chamou o nome (fica ouvindo o próximo), ou None se deve ignorar."""
+    m = _WAKE_RE.search(text)
+    if m:
+        return (text[:m.start()] + " " + text[m.end():]).strip(" ,.!?;:")
+    now = time.time()
+    if now < _awake_until:
+        return text
+    # continuação da conversa logo depois de uma resposta do Jarvis
+    if now - tts_engine._speech_ended_at < float(assistant_cfg.get("follow_up_sec", 8)):
+        return text
+    if not assistant_cfg.get("require_wake_word", True):
+        return text
+    return None
+
+def handle_recognized_voice(recognized_text):
+    command = _extract_command(recognized_text)
+    if command is None:
+        print(f"[Ignorado - sem 'Jarvis']: {recognized_text}")
+        return
+    if command == "":
+        print(f"[Wake word]: {recognized_text}")
+        _set_awake(True)
+        tts_engine.speak("Sim, senhor?")
+        _set_awake(True)  # renova o tempo depois de falar
+        return
+
+    print(f"[Voz Reconhecida]: {command}")
+    _set_awake(False)
+    _js(f"window.addMessage('user', {json.dumps(command)});")
+    _js("window.setVoiceState('processing', 'Processando...');")
+
+    answer = process_intent(command)
+    if answer:
+        _js(f"window.addMessage('jarvis', {json.dumps(answer)});")
 
 # ==============================================================================
 # PYWEBVIEW API BRIDGE
@@ -400,6 +682,50 @@ class JarvisAPI:
     def get_gesture_status(self):
         return gesture_controller.active_gesture_text
 
+    def set_mode(self, mode):
+        return set_window_mode(mode)
+
+    def window_minimize(self):
+        set_window_mode(compact_mode())
+
+    def set_accent(self, r, g, b):
+        win_modes.set_border_color(int(r), int(g), int(b))
+
+    def log(self, msg):
+        print(f"[GUI] {msg}")
+
+    def window_toggle_maximize(self):
+        win_modes.toggle_maximize()
+
+    def window_close(self):
+        if window:
+            window.destroy()
+
+    def set_music_state(self, active):
+        global music_panel_active
+        music_panel_active = bool(active)
+        return music_panel_active
+
+    def open_url(self, url):
+        if isinstance(url, str) and url.startswith("https://"):
+            webbrowser.open(url)
+        return True
+
+    def get_gesture_state(self):
+        """Estado real dos gestos (pra GUI ficar em sincronia mesmo quando
+        ligados/desligados por voz)."""
+        return {
+            "running": gesture_controller.is_running,
+            "text": gesture_controller.active_gesture_text,
+        }
+
+    def get_camera_frame(self):
+        frame = gesture_controller.get_latest_frame_jpeg()
+        if not frame:
+            return None
+        import base64
+        return "data:image/jpeg;base64," + base64.b64encode(frame).decode("ascii")
+
     def set_profile(self, profile_name):
         gesture_controller.active_profile = profile_name
         return profile_name
@@ -423,26 +749,72 @@ class JarvisAPI:
 # ==============================================================================
 # INICIALIZAÇÃO DA GUI DESKTOP
 # ==============================================================================
+WINDOW_TITLE = 'J.A.R.V.I.S - Assistente Virtual Inteligente & Controle por Gestos'
+
+def _find_hwnd(title, timeout=5.0):
+    """HWND da janela do Jarvis (window.native ainda é None quando o
+    on_loaded roda no pywebview 6, então procura pelo título)."""
+    import ctypes
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        hwnd = ctypes.windll.user32.FindWindowW(None, title)
+        if hwnd:
+            return hwnd
+        time.sleep(0.1)
+    raise RuntimeError("janela do Jarvis não encontrada")
+
+def _serve_gui(gui_dir):
+    """Serve a pasta gui/ num servidor local (só acessível deste PC) e
+    devolve a URL. Precisa ser http://localhost: o player do YouTube
+    (gui/music.js) recusa tocar em páginas file:// e em http://127.0.0.1
+    (erro 150), mas toca normalmente em localhost."""
+    import functools
+    import http.server
+
+    class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    handler = functools.partial(_QuietHandler, directory=gui_dir)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://localhost:{server.server_address[1]}/index.html"
+
 if __name__ == '__main__':
     gui_index = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gui', 'index.html')
+    # deixa o player de música (gui/music.js) começar a tocar sozinho
+    os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required")
 
     try:
         import webview
         api = JarvisAPI()
         window = webview.create_window(
-            title='J.A.R.V.I.S - Assistente Virtual Inteligente & Controle por Gestos',
-            url=gui_index,
+            title=WINDOW_TITLE,
+            url=_serve_gui(os.path.dirname(gui_index)),
             js_api=api,
             width=1280,
             height=800,
             resizable=True,
-            background_color='#060b11'
+            frameless=True,          # sem a barra do Windows (o HUD tem controles próprios)
+            easy_drag=False,         # arrastar só pelo topo do HUD (.pywebview-drag-region)
+            min_size=(200, 40),
+            background_color='#07080d'
         )
 
         def on_loaded():
+            try:
+                win_modes.attach(_find_hwnd(WINDOW_TITLE))
+                start_mode = assistant_cfg.get("start_mode", "island")
+                _js("window.setMode('full');")
+                if start_mode != "full":
+                    set_window_mode("island")
+                threading.Thread(target=_minimize_watcher, daemon=True).start()
+            except Exception as e:
+                print("Aviso ao configurar o modo da janela:", e)
             w_data = weather_svc.get_weather(city="Maringá")
             window.evaluate_js(f"window.updateWeather({json.dumps(w_data)});")
             threading.Thread(target=start_voice_listener, daemon=True).start()
+            clap_detector.start()
 
         webview.start(on_loaded, debug=False)
 

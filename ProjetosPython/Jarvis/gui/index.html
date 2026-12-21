@@ -3,322 +3,312 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>J.A.R.V.I.S - Interface de Controle Futurista</title>
-    <!-- Google Fonts -->
+    <title>J.A.R.V.I.S</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- FontAwesome Icons CDN -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app-container">
-        <!-- TOP HEADER BAR -->
-        <header class="top-bar">
-            <div class="brand">
-                <h1 class="logo">J.A.R.V.I.S</h1>
-                <span class="status-badge online" id="status-online"><i class="fa-solid fa-circle"></i> Online</span>
-                <span class="profile-badge" id="profile-pill" title="Clique para alternar perfil"><i class="fa-solid fa-sliders"></i> Perfil: <strong id="profile-name">Geral</strong></span>
+    <!-- O olho ocupa a tela inteira, atrás de tudo (gui/eye.js) -->
+    <div class="eye-stage" id="voice-orb">
+        <canvas id="jarvis-eye"></canvas>
+    </div>
+    <div class="vignette"></div>
+
+    <!-- ========== ILHA (modo compacto no topo da tela, gui/island.js) ========== -->
+    <div class="island" id="island" title="Clique para abrir o painel">
+        <div class="island-orb"></div>
+        <div class="island-main">
+            <div class="island-row">
+                <span class="island-name">JARVIS</span>
+                <span class="island-status" id="island-status">diga “Jarvis”</span>
+                <span class="island-music hidden" id="island-music"><span class="music-eq"><i></i><i></i><i></i><i></i></span><span id="island-music-title"></span></span>
             </div>
-
-            <div class="top-pill clock-pill">
-                <i class="fa-regular fa-clock"></i>
-                <span id="live-time">00:00:00 AM</span>
-                <span class="divider">|</span>
-                <span id="live-date">1 de Janeiro, 2026</span>
+            <div class="island-body">
+                <p class="island-user" id="island-user"></p>
+                <p class="island-reply" id="island-reply"></p>
             </div>
+        </div>
 
-            <div class="top-right-actions">
-                <div class="top-pill weather-pill" id="top-weather-pill">
-                    <i class="fa-solid fa-temperature-half"></i>
-                    <span id="top-temp">--°C</span>
-                    <span id="top-city">Maringá</span>
+        <!-- mini player: aparece na ilha quando tem música tocando -->
+        <div class="island-player" id="island-player">
+            <div class="ip-cover" id="ip-cover"><span class="ip-cover-glow"></span></div>
+            <div class="ip-text">
+                <div class="ip-title-wrap"><span class="ip-title" id="ip-title">—</span></div>
+                <div class="ip-sub">
+                    <small class="ip-author" id="ip-author"></small>
+                    <small class="ip-time" id="ip-time">0:00 / 0:00</small>
                 </div>
-                <button class="icon-btn" id="btn-settings" title="Configurações do Sistema">
-                    <i class="fa-solid fa-gear"></i>
-                </button>
+                <div class="ip-progress"><div class="ip-progress-fill" id="ip-progress-fill"></div></div>
             </div>
-        </header>
+            <div class="music-eq ip-eq"><i></i><i></i><i></i><i></i></div>
+            <div class="ip-controls">
+                <button class="ip-btn" id="ip-prev" title="Anterior"><i class="fa-solid fa-backward-step"></i></button>
+                <button class="ip-btn ip-toggle" id="ip-toggle" title="Tocar/pausar"><i class="fa-solid fa-pause"></i></button>
+                <button class="ip-btn" id="ip-next" title="Próxima"><i class="fa-solid fa-forward-step"></i></button>
+            </div>
+        </div>
+    </div>
+    <div class="grain"></div>
 
-        <!-- MAIN DASHBOARD CONTENT -->
-        <main class="dashboard">
-            <!-- LEFT PANEL: SYSTEM WIDGETS -->
-            <section class="panel left-panel">
-                <!-- SYSTEM STATS WIDGET -->
-                <div class="widget card">
-                    <div class="widget-header">
-                        <span><i class="fa-solid fa-microchip"></i> System Stats</span>
-                        <button class="widget-action-btn" id="refresh-stats" title="Atualizar"><i class="fa-solid fa-rotate-right"></i></button>
-                    </div>
-                    <div class="widget-body">
-                        <div class="stat-group">
-                            <div class="stat-label">
-                                <span>CPU Usage</span>
-                                <span id="cpu-val">0%</span>
-                            </div>
-                            <div class="progress-bar">
-                                <div class="progress-fill" id="cpu-bar" style="width: 0%;"></div>
-                            </div>
-                        </div>
-
-                        <div class="stat-group">
-                            <div class="stat-label">
-                                <span>RAM Usage</span>
-                                <span id="ram-val">0 GB</span>
-                            </div>
-                            <div class="progress-bar">
-                                <div class="progress-fill cyan-gradient" id="ram-bar" style="width: 0%;"></div>
-                            </div>
-                        </div>
-
-                        <div class="stats-grid-3">
-                            <div class="stat-box">
-                                <div class="stat-title">CPU</div>
-                                <div class="stat-num" id="cpu-num">0%</div>
-                            </div>
-                            <div class="stat-box">
-                                <div class="stat-title">Memory</div>
-                                <div class="stat-num" id="ram-num">0%</div>
-                            </div>
-                            <div class="stat-box">
-                                <div class="stat-title">Disk</div>
-                                <div class="stat-num" id="disk-num">0/0 GB</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- WEATHER WIDGET -->
-                <div class="widget card">
-                    <div class="widget-header">
-                        <span><i class="fa-solid fa-cloud-sun"></i> Weather</span>
-                        <button class="widget-action-btn" id="refresh-weather" title="Atualizar Clima"><i class="fa-solid fa-rotate-right"></i></button>
-                    </div>
-                    <div class="widget-body weather-body">
-                        <div class="weather-main">
-                            <div class="weather-temp-container">
-                                <span class="temp-big" id="weather-temp">--°C</span>
-                                <div class="city-info">
-                                    <span class="city-name" id="weather-city">Maringá</span>
-                                    <span class="weather-desc" id="weather-desc">Carregando...</span>
-                                </div>
-                            </div>
-                            <i class="fa-solid fa-cloud weather-icon-large" id="weather-icon"></i>
-                        </div>
-                        <div class="stats-grid-3">
-                            <div class="stat-box">
-                                <div class="stat-title">Humidity</div>
-                                <div class="stat-num" id="weather-humidity">--%</div>
-                            </div>
-                            <div class="stat-box">
-                                <div class="stat-title">Wind</div>
-                                <div class="stat-num" id="weather-wind">-- km/h</div>
-                            </div>
-                            <div class="stat-box">
-                                <div class="stat-title">Feels Like</div>
-                                <div class="stat-num" id="weather-feels">--°C</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CAMERA & GESTURE CONTROL WIDGET -->
-                <div class="widget card camera-widget">
-                    <div class="widget-header">
-                        <span><i class="fa-solid fa-hand-pointer"></i> Gesture & Camera Control</span>
-                        <div class="header-actions">
-                            <button class="widget-action-btn" id="btn-snapshot" title="Tirar Foto"><i class="fa-solid fa-camera"></i></button>
-                            <button class="widget-action-btn" id="btn-toggle-cam" title="Ligar/Desligar Gestos da Câmera"><i class="fa-solid fa-power-off"></i></button>
-                        </div>
-                    </div>
-                    <div class="widget-body camera-container" id="camera-container">
-                        <div class="camera-placeholder" id="camera-placeholder">
-                            <i class="fa-solid fa-hand cam-off-icon"></i>
-                            <span class="cam-status-text">Controle por Gestos Desativado</span>
-                            <small class="cam-subtext">Clique no botão power para ativar a câmera e o rastreamento por IA.</small>
-                        </div>
-                        <img id="camera-stream" class="camera-stream hidden" src="" alt="Webcam Gesture Stream">
-                    </div>
-                    <div class="gesture-status-bar hidden" id="gesture-status-bar">
-                        <span>Status do Gesto:</span>
-                        <span class="gesture-badge" id="gesture-badge">Nenhum</span>
-                    </div>
-                </div>
-
-                <!-- SYSTEM UPTIME WIDGET -->
-                <div class="widget card">
-                    <div class="widget-header">
-                        <span><i class="fa-solid fa-circle-info"></i> System Uptime</span>
-                        <span class="uptime-badge" id="uptime-mini">00:00:00</span>
-                    </div>
-                    <div class="widget-body">
-                        <div class="uptime-main">
-                            <span class="uptime-label">System Running For:</span>
-                            <span class="uptime-clock" id="uptime-clock">00:00:00</span>
-                        </div>
-                        <div class="stats-grid-2">
-                            <div class="stat-box">
-                                <div class="stat-title">Session</div>
-                                <div class="stat-num">1</div>
-                            </div>
-                            <div class="stat-box">
-                                <div class="stat-title">Commands</div>
-                                <div class="stat-num" id="cmd-count">0</div>
-                            </div>
-                        </div>
-                        <div class="stat-group mt-10">
-                            <div class="stat-label">
-                                <span>System Load</span>
-                                <span id="system-load-text" class="cyan-text">Optimal 15%</span>
-                            </div>
-                            <div class="progress-bar">
-                                <div class="progress-fill" id="system-load-bar" style="width: 15%;"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- CENTER PANEL: SCI-FI VOICE ORB REACTOR -->
-            <section class="panel center-panel">
-                <div class="reactor-container">
-                    <div class="ring outer-ring"></div>
-                    <div class="ring middle-ring"></div>
-                    <div class="ring inner-ring"></div>
-
-                    <!-- Voice Orb Center with Dynamic Wave Spectrum -->
-                    <div class="voice-orb" id="voice-orb" title="Clique para ativar/desativar voz">
-                        <div class="orb-core">
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                            <div class="wave-bar"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="center-title-container">
-                    <h2 class="center-title">J.A.R.V.I.S</h2>
-                    <div class="action-pill" id="voice-status-pill">
-                        <span class="pulse-dot"></span>
-                        <span id="voice-status-text">Escutando comandos...</span>
-                    </div>
-                </div>
-
-                <!-- CENTER QUICK CONTROLS -->
-                <div class="center-controls">
-                    <button class="ctrl-btn" id="ctrl-cam" title="Câmera & Gestos"><i class="fa-solid fa-camera"></i></button>
-                    <button class="ctrl-btn active" id="ctrl-mic" title="Ativar/Desativar Escuta"><i class="fa-solid fa-microphone"></i></button>
-                    <button class="ctrl-btn" id="ctrl-keyboard" title="Focar Chat"><i class="fa-solid fa-keyboard"></i></button>
-                </div>
-            </section>
-
-            <!-- RIGHT PANEL: CONVERSATION CHAT LOG & QUICK ACTION PILLS -->
-            <section class="panel right-panel">
-                <div class="card chat-card">
-                    <div class="widget-header">
-                        <span><i class="fa-solid fa-comments"></i> Conversation</span>
-                        <div class="header-actions">
-                            <button class="chat-btn-small" id="btn-clear-chat"><i class="fa-solid fa-trash-can"></i> Clear</button>
-                            <button class="chat-btn-small" id="btn-export-chat"><i class="fa-solid fa-download"></i> Extract</button>
-                        </div>
-                    </div>
-
-                    <!-- Chat Messages Container -->
-                    <div class="chat-body" id="chat-messages">
-                        <div class="chat-msg jarvis-msg">
-                            <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
-                            <div class="msg-bubble-container">
-                                <div class="msg-sender">J.A.R.V.I.S</div>
-                                <div class="msg-content">
-                                    Olá! Todos os sistemas operacionais, comando por voz e gestos estão online. Como posso ajudá-lo hoje, senhor?
-                                </div>
-                                <div class="msg-time" id="welcome-time">00:00</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- INTERACTIVE QUICK ACTION COMMAND PILLS -->
-                    <div class="quick-pills-bar">
-                        <span class="pill-label">Sugestões Rápidas:</span>
-                        <div class="pills-scroll">
-                            <button class="cmd-pill" data-cmd="Que horas são?"><i class="fa-regular fa-clock"></i> Horas</button>
-                            <button class="cmd-pill" data-cmd="Qual a data de hoje?"><i class="fa-regular fa-calendar"></i> Data</button>
-                            <button class="cmd-pill" data-cmd="Clima em Maringá"><i class="fa-solid fa-sun"></i> Clima</button>
-                            <button class="cmd-pill" data-cmd="Abrir Bloco de Notas"><i class="fa-solid fa-file-lines"></i> Notepad</button>
-                            <button class="cmd-pill" data-cmd="Abrir Steam"><i class="fa-solid fa-gamepad"></i> Steam</button>
-                            <button class="cmd-pill" data-cmd="Abrir Spotify"><i class="fa-brands fa-spotify"></i> Spotify</button>
-                            <button class="cmd-pill" data-cmd="Ativar gestos"><i class="fa-solid fa-hand"></i> Ativar Gestos</button>
-                            <button class="cmd-pill" data-cmd="Fechar Bloco de Notas"><i class="fa-solid fa-xmark"></i> Fechar App</button>
-                        </div>
-                    </div>
-
-                    <!-- Chat Input Bar -->
-                    <div class="chat-input-area">
-                        <input type="text" id="chat-input" placeholder="Digite uma mensagem ou comando..." autocomplete="off">
-                        <button id="btn-send" class="send-btn" title="Enviar"><i class="fa-solid fa-paper-plane"></i></button>
-                    </div>
-                </div>
-            </section>
-        </main>
+    <!-- controles da janela (ela não tem mais a barra do Windows) -->
+    <div class="win-controls">
+        <button class="win-btn" id="win-min" title="Recolher para a ilha"><i class="fa-solid fa-minus"></i></button>
+        <button class="win-btn" id="win-max" title="Maximizar"><i class="fa-regular fa-square"></i></button>
+        <button class="win-btn close" id="win-close" title="Fechar o Jarvis"><i class="fa-solid fa-xmark"></i></button>
     </div>
 
-    <!-- SETTINGS MODAL OVERLAY -->
+    <div class="hud">
+        <!-- ========== TOPO ========== -->
+        <header class="topbar pywebview-drag-region">
+            <div class="brand">
+                <span class="wordmark">JARVIS</span>
+                <span class="brand-meta">
+                    <span class="online" id="status-online"><span class="dot"></span>online</span>
+                    <span class="sep">/</span>
+                    <span class="mono" id="uptime-mini">00:00:00</span>
+                    <span class="sep">/</span>
+                    <button class="profile" id="profile-pill" title="Clique para alternar perfil">perfil <strong id="profile-name">Geral</strong></button>
+                </span>
+            </div>
+
+            <div class="state" id="voice-status-pill">
+                <span class="state-ping"></span>
+                <span id="voice-status-text">Escutando comandos...</span>
+            </div>
+
+            <div class="clock-block">
+                <div class="clock" id="live-time">00:00:00</div>
+                <div class="clock-sub">
+                    <span id="live-date">—</span>
+                    <span class="sep">·</span>
+                    <span id="top-temp">--°C</span>
+                    <span id="top-city">Maringá</span>
+                    <button class="ghost-btn" id="btn-settings" title="Configurações"><i class="fa-solid fa-sliders"></i></button>
+                </div>
+            </div>
+
+        </header>
+
+        <!-- ========== ESQUERDA: TELEMETRIA ========== -->
+        <aside class="side left">
+            <section class="block">
+                <h3 class="label"><span>01</span> Telemetria <button class="ghost-btn" id="refresh-stats" title="Atualizar"><i class="fa-solid fa-rotate-right"></i></button></h3>
+
+                <div class="metric">
+                    <div class="metric-head">
+                        <span class="metric-name">CPU <span class="temp-chip" id="cpu-temp" title="Temperatura da CPU">--°</span></span>
+                        <span class="metric-val" id="cpu-num">0%</span>
+                    </div>
+                    <svg class="spark" id="cpu-spark" viewBox="0 0 100 24" preserveAspectRatio="none">
+                        <polyline id="cpu-spark-line" points="" />
+                    </svg>
+                    <div class="meter"><div class="meter-fill" id="cpu-bar"></div></div>
+                    <span class="hidden" id="cpu-val">0%</span>
+                </div>
+
+                <div class="metric hidden" id="gpu-metric">
+                    <div class="metric-head">
+                        <span class="metric-name">GPU <span class="temp-chip" id="gpu-temp" title="Temperatura da GPU">--°</span></span>
+                        <span class="metric-val"><span id="gpu-num">0%</span> <small id="gpu-mem">0/0 GB</small></span>
+                    </div>
+                    <div class="meter"><div class="meter-fill" id="gpu-bar"></div></div>
+                </div>
+
+                <div class="metric">
+                    <div class="metric-head">
+                        <span class="metric-name">Memória</span>
+                        <span class="metric-val"><span id="ram-num">0%</span> <small id="ram-val">0 GB</small></span>
+                    </div>
+                    <div class="meter"><div class="meter-fill" id="ram-bar"></div></div>
+                </div>
+
+                <div class="metric inline">
+                    <span class="metric-name">Rede</span>
+                    <span class="metric-val small net-val">
+                        <span title="Download"><i class="fa-solid fa-arrow-down"></i> <b id="net-down">0 KB/s</b></span>
+                        <span title="Upload"><i class="fa-solid fa-arrow-up"></i> <b id="net-up">0 KB/s</b></span>
+                    </span>
+                </div>
+
+                <div class="metric inline">
+                    <span class="metric-name">Disco</span>
+                    <span class="metric-val small" id="disk-num">0/0 GB</span>
+                </div>
+            </section>
+
+            <section class="block">
+                <h3 class="label"><span>02</span> Ambiente <button class="ghost-btn" id="refresh-weather" title="Atualizar clima"><i class="fa-solid fa-rotate-right"></i></button></h3>
+                <div class="weather">
+                    <span class="weather-temp" id="weather-temp">--°C</span>
+                    <div class="weather-info">
+                        <span id="weather-city">Maringá</span>
+                        <small id="weather-desc">carregando...</small>
+                    </div>
+                </div>
+                <div class="triple">
+                    <div><small>umidade</small><span id="weather-humidity">--%</span></div>
+                    <div><small>vento</small><span id="weather-wind">--</span></div>
+                    <div><small>sensação</small><span id="weather-feels">--°C</span></div>
+                </div>
+            </section>
+
+            <section class="block">
+                <h3 class="label"><span>03</span> Sessão</h3>
+                <div class="triple two">
+                    <div><small>ativo há</small><span id="uptime-clock">00:00:00</span></div>
+                    <div><small>comandos</small><span id="cmd-count">0</span></div>
+                </div>
+            </section>
+
+            <section class="block vision">
+                <h3 class="label"><span>04</span> Visão & Gestos
+                    <span class="label-actions">
+                        <button class="ghost-btn" id="btn-snapshot" title="Tirar foto"><i class="fa-solid fa-camera"></i></button>
+                        <button class="ghost-btn" id="btn-toggle-cam" title="Ligar/desligar gestos"><i class="fa-solid fa-power-off"></i></button>
+                    </span>
+                </h3>
+                <div class="cam" id="camera-container">
+                    <div class="cam-off" id="camera-placeholder">
+                        <i class="fa-regular fa-hand"></i>
+                        <span>gestos desligados</span>
+                    </div>
+                    <img id="camera-stream" class="hidden" src="" alt="">
+                </div>
+                <div class="gesture hidden" id="gesture-status-bar">
+                    <small>gesto</small><span id="gesture-badge">nenhum</span>
+                </div>
+            </section>
+        </aside>
+
+        <!-- ========== CENTRO: LEGENDA ========== -->
+        <div class="center">
+            <p class="caption" id="caption"></p>
+        </div>
+
+        <!-- ========== DIREITA: TRANSCRIÇÃO ========== -->
+        <aside class="side right">
+            <section class="block music hidden" id="music-block">
+                <h3 class="label"><span>06</span> Música
+                    <span class="label-actions">
+                        <button class="ghost-btn" id="music-open" title="Abrir no YouTube Music"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                        <button class="ghost-btn" id="music-close" title="Fechar música"><i class="fa-solid fa-xmark"></i></button>
+                    </span>
+                </h3>
+                <div class="music-screen">
+                    <div class="music-cover" id="music-cover"></div>
+                    <div class="music-player-host" id="music-player-host"><div id="music-player"></div></div>
+                </div>
+                <div class="music-meta">
+                    <div class="music-eq"><i></i><i></i><i></i><i></i></div>
+                    <div class="music-text">
+                        <span class="music-title" id="music-title">—</span>
+                        <small class="music-author" id="music-author"></small>
+                    </div>
+                </div>
+                <div class="music-progress" id="music-progress"><div class="music-progress-fill" id="music-progress-fill"></div></div>
+                <div class="music-controls">
+                    <span class="music-time" id="music-time">0:00 / 0:00</span>
+                    <div class="music-buttons">
+                        <button class="ghost-btn" id="music-prev" title="Anterior"><i class="fa-solid fa-backward-step"></i></button>
+                        <button class="music-toggle" id="music-toggle" title="Tocar/pausar"><i class="fa-solid fa-pause"></i></button>
+                        <button class="ghost-btn" id="music-next" title="Próxima"><i class="fa-solid fa-forward-step"></i></button>
+                    </div>
+                    <label class="music-vol" title="Volume"><i class="fa-solid fa-volume-low"></i><input type="range" id="music-volume" min="0" max="100" value="80"></label>
+                </div>
+            </section>
+
+            <section class="block transcript">
+                <h3 class="label"><span>05</span> Transcrição
+                    <span class="label-actions">
+                        <button class="ghost-btn" id="btn-export-chat" title="Exportar conversa"><i class="fa-solid fa-arrow-down"></i></button>
+                        <button class="ghost-btn" id="btn-clear-chat" title="Limpar"><i class="fa-solid fa-xmark"></i></button>
+                    </span>
+                </h3>
+                <div class="log" id="chat-messages">
+                    <div class="entry jarvis">
+                        <div class="entry-meta"><span class="who">jarvis</span><span id="welcome-time">00:00</span></div>
+                        <p>Todos os sistemas online. Voz e gestos prontos. Como posso ajudar, senhor?</p>
+                    </div>
+                </div>
+            </section>
+        </aside>
+
+        <!-- ========== BASE: COMANDO ========== -->
+        <footer class="dock">
+            <div class="chips">
+                <button class="cmd-pill" data-cmd="Que horas são?">horas</button>
+                <button class="cmd-pill" data-cmd="Qual a data de hoje?">data</button>
+                <button class="cmd-pill" data-cmd="Clima em Maringá">clima</button>
+                <button class="cmd-pill" data-cmd="Abrir Bloco de Notas">notepad</button>
+                <button class="cmd-pill" data-cmd="Abrir Steam">steam</button>
+                <button class="cmd-pill" data-cmd="Abrir Spotify">spotify</button>
+                <button class="cmd-pill" id="pill-gestures" data-cmd="Ativar gestos">ativar gestos</button>
+                <button class="cmd-pill" data-cmd="Fechar Bloco de Notas">fechar app</button>
+            </div>
+            <div class="command">
+                <button class="dock-btn active" id="ctrl-mic" title="Escuta"><i class="fa-solid fa-microphone"></i></button>
+                <button class="dock-btn" id="ctrl-cam" title="Câmera & gestos"><i class="fa-solid fa-hand"></i></button>
+                <input type="text" id="chat-input" placeholder="Fale ou digite um comando…" autocomplete="off">
+                <kbd class="hint" id="ctrl-keyboard" title="Atalho: /">/</kbd>
+                <button class="send" id="btn-send" title="Enviar"><i class="fa-solid fa-arrow-up"></i></button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- ========== CONFIGURAÇÕES ========== -->
     <div class="modal-overlay hidden" id="settings-modal">
-        <div class="modal-card">
-            <div class="modal-header">
-                <h3><i class="fa-solid fa-sliders"></i> Configurações do J.A.R.V.I.S</h3>
-                <button class="modal-close-btn" id="btn-close-modal"><i class="fa-solid fa-xmark"></i></button>
+        <div class="modal">
+            <div class="modal-head">
+                <h3>Configurações</h3>
+                <button class="ghost-btn" id="btn-close-modal"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="modal-body">
-                <div class="form-group">
-                    <label for="setting-city"><i class="fa-solid fa-location-dot"></i> Cidade Padrão para Clima:</label>
-                    <input type="text" id="setting-city" value="Maringá" class="modal-input">
-                </div>
-
-                <div class="form-group">
-                    <label for="setting-profile"><i class="fa-solid fa-user-gear"></i> Perfil de Gestos e Atalhos:</label>
-                    <select id="setting-profile" class="modal-select">
-                        <option value="Geral">Geral (Navegação Padrão)</option>
-                        <option value="Trabalho">Trabalho (Produtividade / Code)</option>
-                        <option value="Jogos">Jogos (Mídia e Atalhos de Som)</option>
+                <label class="field">
+                    <span>Cidade padrão do clima</span>
+                    <input type="text" id="setting-city" value="Maringá">
+                </label>
+                <label class="field">
+                    <span>Perfil de gestos e atalhos</span>
+                    <select id="setting-profile">
+                        <option value="Geral">Geral — navegação padrão</option>
+                        <option value="Trabalho">Trabalho — produtividade / code</option>
+                        <option value="Jogos">Jogos — mídia e som</option>
                     </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="setting-voice"><i class="fa-solid fa-volume-high"></i> Voz do Assistente:</label>
-                    <select id="setting-voice" class="modal-select">
-                        <option value="pt-BR-AntonioNeural">Neural Antonio (Masculina Clean)</option>
-                        <option value="pt-BR-FranciscaNeural">Neural Francisca (Feminina Clean)</option>
-                        <option value="ElevenLabs">ElevenLabs (Premium, mais natural)</option>
-                        <option value="Piper">Piper (Offline, 100% grátis)</option>
-                        <option value="SAPI5">Windows SAPI5 (Offline)</option>
+                </label>
+                <label class="field">
+                    <span>Voz do assistente</span>
+                    <select id="setting-voice">
+                        <option value="en-US-AndrewMultilingualNeural">Andrew multilíngue (lenta)</option>
+                        <option value="en-US-BrianMultilingualNeural">Neural Brian (multilíngue)</option>
+                        <option value="pt-BR-AntonioNeural">Neural Antonio (masculina)</option>
+                        <option value="pt-BR-FranciscaNeural">Neural Francisca (feminina)</option>
+                        <option value="ElevenLabs" selected>Jarvis - ElevenLabs Brian (rápida)</option>
+                        <option value="Piper">Piper (offline, grátis)</option>
+                        <option value="SAPI5">Windows SAPI5 (offline)</option>
                     </select>
-                </div>
-
-                <div class="form-group hidden" id="elevenlabs-voice-id-group">
-                    <label for="setting-elevenlabs-voice-id"><i class="fa-solid fa-key"></i> ElevenLabs Voice ID:</label>
-                    <input type="text" id="setting-elevenlabs-voice-id" placeholder="Copie o Voice ID da voz escolhida em elevenlabs.io" class="modal-input">
-                </div>
-
-                <div class="form-group">
-                    <label><i class="fa-solid fa-gauge-high"></i> Suavização do Mouse por Gestos (Filtro EMA):</label>
-                    <input type="range" id="setting-smoothing" min="1" max="10" value="4" class="modal-range">
-                    <span class="range-val" id="smoothing-val-label">Nível 4</span>
-                </div>
+                </label>
+                <label class="field hidden" id="elevenlabs-voice-id-group">
+                    <span>ElevenLabs Voice ID</span>
+                    <input type="text" id="setting-elevenlabs-voice-id" value="nPczCjzI2devNBz1zQrb" placeholder="Copie o Voice ID em elevenlabs.io">
+                </label>
+                <label class="field">
+                    <span>Suavização do mouse por gestos <em id="smoothing-val-label">Nível 4</em></span>
+                    <input type="range" id="setting-smoothing" min="1" max="10" value="4">
+                </label>
             </div>
-            <div class="modal-footer">
-                <button class="btn-secondary" id="btn-cancel-settings">Cancelar</button>
-                <button class="btn-primary" id="btn-save-settings"><i class="fa-solid fa-check"></i> Salvar Alterações</button>
+            <div class="modal-foot">
+                <button class="btn-text" id="btn-cancel-settings">Cancelar</button>
+                <button class="btn-solid" id="btn-save-settings">Salvar</button>
             </div>
         </div>
     </div>
 
-    <!-- Application Script -->
+    <script src="eye.js"></script>
     <script src="app.js"></script>
+    <script src="music.js"></script>
+    <script src="island.js"></script>
 </body>
 </html>

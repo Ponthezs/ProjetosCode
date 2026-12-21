@@ -12,7 +12,7 @@ class WeatherService:
         try:
             # Codifica o nome da cidade para URL segura (ex: Maringá, São Paulo)
             city_encoded = urllib.parse.quote(target_city_clean)
-            url = f"https://wttr.in/{city_encoded}?format=j1"
+            url = f"https://wttr.in/{city_encoded}?format=j1&lang=pt"
             
             headers = {'User-Agent': 'Mozilla/5.0'}
             response = requests.get(url, headers=headers, timeout=4)

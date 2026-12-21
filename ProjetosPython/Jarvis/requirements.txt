@@ -22,7 +22,8 @@ audioop-lts>=0.2.1; python_version>="3.13"
 # GUI - veja core/tts.py pra instruções de configuração de cada um).
 # ElevenLabs agora é o provedor padrão (voz mais natural/fluida) - sem a
 # API key configurada, cai automaticamente pro Edge TTS.
-edge-tts>=6.1.0
+edge-tts>=7.4.0
+soundfile>=0.12  # efeito de voz Jarvis (core/voice_fx.py)
 pywin32>=306
 elevenlabs>=1.0.0
 piper-tts>=1.2.0
@@ -33,6 +34,9 @@ piper-tts>=1.2.0
 # GEMINI_API_KEY configurada, o Jarvis cai pras respostas fixas de antes
 # (ver core/brain.py pra como configurar - é grátis, sem cartão).
 google-genai>=1.0.0
+
+# Pesquisa na internet falada (core/websearch.py) - DuckDuckGo, sem API key
+ddgs>=9.0
 
 # Palavra de ativação ("Jarvis, ...") via Porcupine - opcional (core/wakeword.py).
 # Sem isso configurado (precisa de AccessKey grátis da Picovoice, ver

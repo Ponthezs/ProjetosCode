@@ -46,3 +46,6 @@ pip-delete-this-directory.txt
 env/
 venv/
 ENV/
+# cache de voz do Jarvis
+.tts_cache/
+screenshot_*.png

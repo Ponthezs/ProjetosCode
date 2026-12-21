@@ -1,3 +1,4 @@
+import re
 import os
 import glob
 import subprocess
@@ -70,6 +71,8 @@ class AppLauncher:
         # Mapeamento de sites
         self.web_map = {
             'google': 'https://www.google.com',
+            'youtube music': 'https://music.youtube.com',
+            'yt music': 'https://music.youtube.com',
             'youtube': 'https://www.youtube.com',
             'github': 'https://www.github.com',
             'whatsapp': 'https://web.whatsapp.com',
@@ -98,7 +101,7 @@ class AppLauncher:
                 for file in files:
                     if file.endswith(('.lnk', '.url')):
                         file_name_no_ext = os.path.splitext(file)[0].lower()
-                        if clean_target in file_name_no_ext or file_name_no_ext in clean_target:
+                        if len(file_name_no_ext) >= 3 and (clean_target in file_name_no_ext or file_name_no_ext in clean_target):
                             return os.path.join(root, file)
         return None
 
@@ -112,9 +115,15 @@ class AppLauncher:
                 clean_query = clean_query[len(verb):].strip()
                 break
 
+        # Procura sempre o nome MAIS LONGO primeiro e por palavra inteira, senão
+        # "youtube music" casava com "youtube" (e "code" com qualquer coisa).
+        def matches(name):
+            return name == clean_query or re.search(r"\b" + re.escape(name) + r"\b", clean_query)
+
         # 1. Verifica no mapa de apps estático
-        for app_name, command in self.app_map.items():
-            if app_name == clean_query or app_name == t or app_name in clean_query or clean_query in app_name:
+        for app_name in sorted(self.app_map, key=len, reverse=True):
+            command = self.app_map[app_name]
+            if matches(app_name):
                 try:
                     if command.startswith('steam://'):
                         webbrowser.open(command)
@@ -124,14 +133,20 @@ class AppLauncher:
                 except Exception as e:
                     print(f"Erro ao abrir {app_name}: {e}")
 
-        # 2. Verifica nas pastas do sistema
-        for folder_name, folder_path in self.folder_map.items():
-            if folder_name == clean_query or folder_name in clean_query:
-                if os.path.exists(folder_path):
-                    os.startfile(folder_path)
-                    return f"Abrindo a pasta {folder_name.capitalize()}."
+        # 2. Verifica sites da web
+        for site_name in sorted(self.web_map, key=len, reverse=True):
+            if matches(site_name):
+                webbrowser.open(self.web_map[site_name])
+                return f"Abrindo {site_name.title()} no navegador."
 
-        # 3. Verifica atalhos de jogos da Steam ou programas do Windows
+        # 3. Verifica nas pastas do sistema
+        for folder_name in sorted(self.folder_map, key=len, reverse=True):
+            folder_path = self.folder_map[folder_name]
+            if matches(folder_name) and os.path.exists(folder_path):
+                os.startfile(folder_path)
+                return f"Abrindo a pasta {folder_name.capitalize()}."
+
+        # 4. Verifica atalhos de jogos da Steam ou programas do Windows
         shortcut_path = self._find_game_or_shortcut(clean_query if clean_query else t)
         if shortcut_path:
             try:
@@ -140,12 +155,6 @@ class AppLauncher:
                 return f"Iniciando {game_name} para você!"
             except Exception as e:
                 print("Erro ao abrir atalho:", e)
-
-        # 4. Verifica sites da web
-        for site_name, url in self.web_map.items():
-            if site_name == clean_query or site_name in clean_query:
-                webbrowser.open(url)
-                return f"Abrindo {site_name.capitalize()} no navegador."
 
         return None
 
