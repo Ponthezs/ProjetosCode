@@ -78,6 +78,9 @@ import queue
 import ctypes
 import asyncio
 import tempfile
+import hashlib
+import shutil
+import time
 import threading
 
 try:
@@ -101,12 +104,24 @@ try:
 except ImportError:
     PiperVoice = None
 
+try:
+    from core import voice_fx
+except Exception:
+    try:
+        import voice_fx
+    except Exception:
+        voice_fx = None
+
 
 _DEFAULT_CONFIG = {
-    "provider": "elevenlabs",
-    "edge_voice": "pt-BR-AntonioNeural",
-    "edge_rate": "+5%",
-    "edge_pitch": "+0Hz",
+    "provider": "edge",
+    "edge_voice": "en-US-AndrewMultilingualNeural",
+    "edge_rate": "-2%",
+    "edge_pitch": "-4Hz",
+    # Efeito "Jarvis" (core/voice_fx.py): EQ + timbre metálico + ambiência
+    "jarvis_fx": True,
+    "jarvis_fx_metal": 0.22,
+    "jarvis_fx_reverb": 0.14,
     "elevenlabs_voice_id": "",
     "elevenlabs_model": "eleven_multilingual_v2",
     "elevenlabs_api_key_env": "ELEVENLABS_API_KEY",
@@ -134,7 +149,11 @@ class TTSEngine:
         self._load_config()
 
         self._lock = threading.Lock()
+        self.is_speaking = False
+        self._speech_ended_at = 0.0
         self._tmp_dir = tempfile.mkdtemp(prefix="jarvis_tts_")
+        # cache de frases já faladas (apagar a pasta é seguro)
+        self._cache_dir = os.path.join(os.path.dirname(os.path.abspath(self.config_path)), ".tts_cache")
 
         self._eleven_client = None
         self._init_elevenlabs_client()
@@ -169,8 +188,19 @@ class TTSEngine:
         self._eleven_client = None
         if not ElevenLabs:
             return
-        api_key = os.environ.get(self.config.get("elevenlabs_api_key_env", "ELEVENLABS_API_KEY"))
+        env_name = self.config.get("elevenlabs_api_key_env", "ELEVENLABS_API_KEY")
+        api_key = os.environ.get(env_name)
+        if not api_key and os.name == "nt":
+            # chave salva com `setx` só aparece em processos novos; lê direto
+            # do registro pra funcionar sem reiniciar o terminal/PC
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                    api_key = winreg.QueryValueEx(k, env_name)[0]
+            except OSError:
+                api_key = None
         if not api_key:
+            print("[Voz] ElevenLabs sem API key - usando Edge TTS.")
             return
         try:
             self._eleven_client = ElevenLabs(api_key=api_key)
@@ -225,7 +255,16 @@ class TTSEngine:
                 pitch=self.config.get("edge_pitch", "+0Hz"),
             )
             await communicate.save(out_path)
-        asyncio.run(_gen())
+        # O serviço do Edge às vezes fecha a conexão sem mandar áudio (falha
+        # temporária); tentar de novo quase sempre resolve.
+        for attempt in range(3):
+            try:
+                asyncio.run(_gen())
+                return
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(0.6 * (attempt + 1))
 
     def _synthesize_elevenlabs(self, text, out_path):
         audio = self._eleven_client.text_to_speech.convert(
@@ -245,7 +284,66 @@ class TTSEngine:
         with wave.open(out_path, "wb") as wav_file:
             self._piper_voice.synthesize_wav(text, wav_file)
 
+    def _apply_fx(self, path, base_path):
+        """Aplica o efeito de voz Jarvis, se ligado. Em caso de erro devolve
+        o áudio original, pra nunca deixar o Jarvis mudo por causa do efeito."""
+        if not path or not self.config.get("jarvis_fx", True):
+            return path
+        if not voice_fx or not voice_fx.available():
+            return path
+        out_path = base_path + "_fx.wav"
+        try:
+            voice_fx.process(
+                path, out_path,
+                metal=float(self.config.get("jarvis_fx_metal", 0.22)),
+                reverb=float(self.config.get("jarvis_fx_reverb", 0.14)),
+            )
+        except Exception as e:
+            print("Aviso no efeito de voz Jarvis:", e)
+            return path
+        try:
+            os.remove(path)
+        except Exception:
+            pass
+        return out_path
+
+    def _cache_key(self, text):
+        c = self.config
+        provider = c.get("provider", "edge")
+        if provider == "elevenlabs" and not (self._eleven_client and c.get("elevenlabs_voice_id")):
+            provider = "edge"  # mesmo fallback de _synthesize_raw
+        parts = [provider, text,
+                 str(c.get("jarvis_fx")), str(c.get("jarvis_fx_metal")), str(c.get("jarvis_fx_reverb"))]
+        if provider == "elevenlabs":
+            parts += [c.get("elevenlabs_voice_id", ""), c.get("elevenlabs_model", "")]
+        elif provider == "piper":
+            parts += [c.get("piper_model_path", "")]
+        else:
+            parts += [c.get("edge_voice", ""), c.get("edge_rate", ""), c.get("edge_pitch", "")]
+        return hashlib.sha1("|".join(map(str, parts)).encode("utf-8")).hexdigest()
+
     def _synthesize(self, text, base_path):
+        """Sintetiza com cache em disco: frases repetidas ("Controle por
+        gestos ativado...", saudações etc.) tocam na hora, sem ir na internet."""
+        cache_dir = self._cache_dir
+        key = self._cache_key(text)
+        for ext in (".wav", ".mp3"):
+            cached = os.path.join(cache_dir, key + ext)
+            if os.path.exists(cached):
+                out = base_path + "_cached" + ext
+                shutil.copyfile(cached, out)
+                return out
+
+        path = self._apply_fx(self._synthesize_raw(text, base_path), base_path)
+        if path and os.path.exists(path):
+            try:
+                os.makedirs(cache_dir, exist_ok=True)
+                shutil.copyfile(path, os.path.join(cache_dir, key + os.path.splitext(path)[1]))
+            except Exception as e:
+                print("Aviso ao salvar cache de voz:", e)
+        return path
+
+    def _synthesize_raw(self, text, base_path):
         """Tenta sintetizar `text` com o provedor configurado, caindo em
         cascata pros próximos se falhar. Retorna o caminho do arquivo
         gerado (com a extensão certa pro formato de cada provedor) ou
@@ -281,16 +379,39 @@ class TTSEngine:
     # ---------------- Playback (Windows / winmm) ----------------
 
     def _play_file(self, path, alias="jarvis_voice"):
+        # Preferência: soundfile + sounddevice (o MCI do Windows às vezes não
+        # toca nada quando chamado de dentro do app, sem dar erro nenhum).
+        try:
+            import soundfile as sf
+            import sounddevice as sd
+            data, sr = sf.read(os.path.abspath(path), dtype="float32")
+            sd.play(data, sr)
+            sd.wait()
+            return
+        except Exception as e:
+            print("Aviso ao tocar com sounddevice, tentando MCI:", e)
+        self._play_file_mci(path, alias)
+
+    def _play_file_mci(self, path, alias="jarvis_voice"):
         abs_path = os.path.abspath(path)
         ext = os.path.splitext(path)[1].lower()
         mci_type = "waveaudio" if ext == ".wav" else "mpegvideo"
         winmm = ctypes.windll.winmm
         winmm.mciSendStringW(f"close {alias}", None, 0, 0)
-        winmm.mciSendStringW(f'open "{abs_path}" type {mci_type} alias {alias}', None, 0, 0)
-        winmm.mciSendStringW(f"play {alias} wait", None, 0, 0)
+        for cmd in (f'open "{abs_path}" type {mci_type} alias {alias}', f"play {alias} wait"):
+            err = winmm.mciSendStringW(cmd, None, 0, 0)
+            if err:
+                buf = ctypes.create_unicode_buffer(256)
+                winmm.mciGetErrorStringW(err, buf, 256)
+                print(f"Erro MCI ({cmd.split()[0]}): {buf.value}")
+                break
         winmm.mciSendStringW(f"close {alias}", None, 0, 0)
 
     # ---------------- API pública ----------------
+
+    def is_busy(self, tail_sec=0.5):
+        """True enquanto fala (e um pouquinho depois, pro eco da sala)."""
+        return self.is_speaking or (time.time() - self._speech_ended_at) < tail_sec
 
     def speak(self, text):
         """Fala o texto. Bloqueia a thread chamadora até terminar de
@@ -300,6 +421,15 @@ class TTSEngine:
             return
 
         with self._lock:
+            self.is_speaking = True
+            try:
+                self._speak_locked(text)
+            finally:
+                self.is_speaking = False
+                self._speech_ended_at = time.time()
+
+    def _speak_locked(self, text):
+        if True:
             print(f"[Jarvis Voz]: {text}")
             self._set_state('speaking', 'Falando...')
 

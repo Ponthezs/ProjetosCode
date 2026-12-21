@@ -1,0 +1,7 @@
+{
+  "require_wake_word": true,
+  "wake_words": ["jarvis", "jarbas", "javis", "jarvi", "jervis", "jarviz", "garvis", "djarvis", "jarvas", "jarves"],
+  "follow_up_sec": 8,
+  "awake_timeout_sec": 8,
+  "start_mode": "island"
+}

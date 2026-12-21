@@ -1,316 +1,312 @@
-// J.A.R.V.I.S FUTURISTIC HUD FRONTEND LOGIC
+// J.A.R.V.I.S — lógica do HUD
+// As funções window.* abaixo são chamadas pelo Jarvis.py via evaluate_js;
+// mantenha os nomes e assinaturas.
 
 document.addEventListener('DOMContentLoaded', () => {
-    // Elements
-    const liveTimeEl = document.getElementById('live-time');
-    const liveDateEl = document.getElementById('live-date');
-    const welcomeTimeEl = document.getElementById('welcome-time');
-    
-    const cpuValEl = document.getElementById('cpu-val');
-    const cpuBarEl = document.getElementById('cpu-bar');
-    const cpuNumEl = document.getElementById('cpu-num');
-    
-    const ramValEl = document.getElementById('ram-val');
-    const ramBarEl = document.getElementById('ram-bar');
-    const ramNumEl = document.getElementById('ram-num');
-    
-    const diskNumEl = document.getElementById('disk-num');
-    
-    const uptimeClockEl = document.getElementById('uptime-clock');
-    const uptimeMiniEl = document.getElementById('uptime-mini');
-    const cmdCountEl = document.getElementById('cmd-count');
-    
-    const voiceOrbEl = document.getElementById('voice-orb');
-    const voiceStatusTextEl = document.getElementById('voice-status-text');
-    
-    const chatMessagesEl = document.getElementById('chat-messages');
-    const chatInputEl = document.getElementById('chat-input');
-    const btnSendEl = document.getElementById('btn-send');
-    const btnClearChatEl = document.getElementById('btn-clear-chat');
-    
-    const btnToggleCam = document.getElementById('btn-toggle-cam');
-    const ctrlCam = document.getElementById('ctrl-cam');
-    const cameraPlaceholder = document.getElementById('camera-placeholder');
-    const cameraStream = document.getElementById('camera-stream');
-    const gestureStatusBar = document.getElementById('gesture-status-bar');
-    const gestureBadge = document.getElementById('gesture-badge');
+    const $ = (id) => document.getElementById(id);
+    const api = () => (window.pywebview && window.pywebview.api) || null;
 
-    // Profile & Modal Elements
-    const profilePillEl = document.getElementById('profile-pill');
-    const profileNameEl = document.getElementById('profile-name');
-    const btnSettingsEl = document.getElementById('btn-settings');
-    const settingsModalEl = document.getElementById('settings-modal');
-    const btnCloseModalEl = document.getElementById('btn-close-modal');
-    const btnCancelSettingsEl = document.getElementById('btn-cancel-settings');
-    const btnSaveSettingsEl = document.getElementById('btn-save-settings');
-
-    const settingCityEl = document.getElementById('setting-city');
-    const settingProfileEl = document.getElementById('setting-profile');
-    const settingVoiceEl = document.getElementById('setting-voice');
-    const settingSmoothingEl = document.getElementById('setting-smoothing');
-    const smoothingValLabelEl = document.getElementById('smoothing-val-label');
-    const settingElevenVoiceIdEl = document.getElementById('setting-elevenlabs-voice-id');
-    const elevenVoiceIdGroupEl = document.getElementById('elevenlabs-voice-id-group');
+    const chatMessagesEl = $('chat-messages');
+    const chatInputEl = $('chat-input');
+    const captionEl = $('caption');
+    const voiceStatusTextEl = $('voice-status-text');
+    const cmdCountEl = $('cmd-count');
 
     let commandCounter = 0;
     let cameraActive = false;
-    const profiles = ["Geral", "Trabalho", "Jogos"];
+    const profiles = ['Geral', 'Trabalho', 'Jogos'];
     let currentProfileIdx = 0;
+    const transcript = [];
 
-    // Clock and Date Update Loop
+    const pad = (n) => String(n).padStart(2, '0');
+    const hhmm = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+    // ---------- Relógio ----------
     function updateClock() {
         const now = new Date();
-        
-        let hours = now.getHours();
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const seconds = String(now.getSeconds()).padStart(2, '0');
-        const ampm = hours >= 12 ? 'PM' : 'AM';
-        
-        hours = hours % 12;
-        hours = hours ? hours : 12;
-        const formattedHours = String(hours).padStart(2, '0');
-
-        liveTimeEl.textContent = `${formattedHours}:${minutes}:${seconds} ${ampm}`;
-        
-        const options = { year: 'numeric', month: 'long', day: 'numeric' };
-        liveDateEl.textContent = now.toLocaleDateString('pt-BR', options);
-
-        if (welcomeTimeEl && welcomeTimeEl.textContent === '00:00') {
-            welcomeTimeEl.textContent = `${formattedHours}:${minutes} ${ampm}`;
-        }
+        $('live-time').textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        $('live-date').textContent = now.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' });
+        const w = $('welcome-time');
+        if (w && w.textContent === '00:00') w.textContent = hhmm(now);
     }
-
     setInterval(updateClock, 1000);
     updateClock();
 
-    // Add Message to Chat Log with Avatars
-    window.addMessage = function(sender, text) {
-        const msgDiv = document.createElement('div');
-        msgDiv.className = `chat-msg ${sender === 'user' ? 'user-msg' : 'jarvis-msg'}`;
-        
-        const now = new Date();
-        const hours = String(now.getHours() % 12 || 12).padStart(2, '0');
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
-        const timeStr = `${hours}:${minutes} ${ampm}`;
-
-        const avatarIcon = sender === 'user' ? '<i class="fa-solid fa-user"></i>' : '<i class="fa-solid fa-robot"></i>';
-        const senderName = sender === 'user' ? 'VOCÊ' : 'J.A.R.V.I.S';
-
-        msgDiv.innerHTML = `
-            <div class="msg-avatar">${avatarIcon}</div>
-            <div class="msg-bubble-container">
-                <div class="msg-sender">${senderName}</div>
-                <div class="msg-content">${escapeHTML(text)}</div>
-                <div class="msg-time">${timeStr}</div>
-            </div>
-        `;
-        
-        chatMessagesEl.appendChild(msgDiv);
-        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
-
-        if (sender === 'user') {
-            commandCounter++;
-            cmdCountEl.textContent = commandCounter;
-        }
-    };
-
     function escapeHTML(str) {
-        return str.replace(/[&<>'"]/g, 
-            tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
-        );
+        return String(str).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
     }
 
-    // Update System Stats
-    window.updateSystemStats = function(data) {
-        if (!data) return;
-        
-        if (data.cpu_percent !== undefined) {
-            cpuValEl.textContent = `${Math.round(data.cpu_percent)}%`;
-            cpuNumEl.textContent = `${Math.round(data.cpu_percent)}%`;
-            cpuBarEl.style.width = `${data.cpu_percent}%`;
-        }
+    // ---------- Legenda sob o olho (efeito de digitação) ----------
+    let captionTimer = null, captionFade = null;
+    function showCaption(text) {
+        clearInterval(captionTimer);
+        clearTimeout(captionFade);
+        captionEl.classList.remove('fade');
+        const full = text.length > 220 ? text.slice(0, 217).trimEnd() + '…' : text;
+        let i = 0;
+        captionTimer = setInterval(() => {
+            i += 2;
+            captionEl.innerHTML = escapeHTML(full.slice(0, i)) + '<span class="cursor"></span>';
+            if (i >= full.length) {
+                clearInterval(captionTimer);
+                captionFade = setTimeout(() => captionEl.classList.add('fade'), 7000);
+            }
+        }, 28);
+    }
 
-        if (data.ram_used_gb !== undefined) {
-            ramValEl.textContent = `${data.ram_used_gb} GB`;
-            ramNumEl.textContent = `${Math.round(data.ram_percent)}%`;
-            ramBarEl.style.width = `${data.ram_percent}%`;
-        }
+    // ---------- Transcrição ----------
+    window.addMessage = function (sender, text) {
+        const isUser = sender === 'user';
+        const entry = document.createElement('div');
+        entry.className = `entry ${isUser ? 'user' : 'jarvis'}`;
+        const time = hhmm();
+        entry.innerHTML = `
+            <div class="entry-meta"><span class="who">${isUser ? 'você' : 'jarvis'}</span><span>${time}</span></div>
+            <p>${escapeHTML(text)}</p>`;
+        chatMessagesEl.appendChild(entry);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+        transcript.push(`[${time}] ${isUser ? 'Você' : 'Jarvis'}: ${text}`);
 
-        if (data.disk_used_gb !== undefined) {
-            diskNumEl.textContent = `${data.disk_used_gb}/${data.disk_total_gb} GB`;
-        }
-
-        if (data.uptime) {
-            uptimeClockEl.textContent = data.uptime;
-            uptimeMiniEl.textContent = data.uptime;
-        }
-    };
-
-    // Update Weather Widget
-    window.updateWeather = function(data) {
-        if (!data) return;
-        if (data.temp) {
-            document.getElementById('weather-temp').textContent = data.temp;
-            document.getElementById('top-temp').textContent = data.temp;
-        }
-        if (data.city) {
-            document.getElementById('weather-city').textContent = data.city;
-            document.getElementById('top-city').textContent = data.city;
-        }
-        if (data.desc) document.getElementById('weather-desc').textContent = data.desc;
-        if (data.humidity) document.getElementById('weather-humidity').textContent = data.humidity;
-        if (data.wind) document.getElementById('weather-wind').textContent = data.wind;
-        if (data.feels_like) document.getElementById('weather-feels').textContent = data.feels_like;
-    };
-
-    // Voice State Animation
-    window.setVoiceState = function(state, text) {
-        voiceOrbEl.classList.remove('listening', 'speaking');
-        
-        if (state === 'listening') {
-            voiceOrbEl.classList.add('listening');
-            voiceStatusTextEl.textContent = text || 'Escutando comandos...';
-        } else if (state === 'speaking') {
-            voiceOrbEl.classList.add('speaking');
-            voiceStatusTextEl.textContent = text || 'Falando...';
-        } else if (state === 'processing') {
-            voiceStatusTextEl.textContent = text || 'Processando...';
+        if (isUser) {
+            commandCounter++;
+            cmdCountEl.textContent = commandCounter;
         } else {
-            voiceStatusTextEl.textContent = text || 'Pronto...';
+            showCaption(text);
         }
     };
 
-    // Update Gesture Status Badge
-    window.updateGestureStatus = function(gestureText) {
-        if (gestureBadge && gestureText) {
-            gestureBadge.textContent = gestureText;
+    // ---------- Telemetria + sparkline da CPU ----------
+    const cpuHistory = [];
+    const sparkLine = $('cpu-spark-line');
+    function drawSpark() {
+        if (cpuHistory.length < 2) return;
+        const step = 100 / (40 - 1);
+        const offset = 40 - cpuHistory.length;
+        sparkLine.setAttribute('points', cpuHistory
+            .map((v, i) => `${((i + offset) * step).toFixed(2)},${(24 - (v / 100) * 22 - 1).toFixed(2)}`)
+            .join(' '));
+    }
+
+    window.updateSystemStats = function (data) {
+        if (!data) return;
+        if (data.cpu_percent !== undefined) {
+            const cpu = Math.round(data.cpu_percent);
+            $('cpu-val').textContent = `${cpu}%`;
+            $('cpu-num').textContent = `${cpu}%`;
+            $('cpu-bar').style.width = `${data.cpu_percent}%`;
+            cpuHistory.push(data.cpu_percent);
+            if (cpuHistory.length > 40) cpuHistory.shift();
+            drawSpark();
+        }
+        if (data.ram_used_gb !== undefined) {
+            $('ram-val').textContent = `${data.ram_used_gb} GB`;
+            $('ram-num').textContent = `${Math.round(data.ram_percent)}%`;
+            $('ram-bar').style.width = `${data.ram_percent}%`;
+        }
+        // temperatura: verde < 70, amarelo < 85, vermelho acima
+        const setTemp = (id, t) => {
+            const el = $(id);
+            if (t === undefined || t === null) { el.textContent = '--°'; el.className = 'temp-chip'; return; }
+            el.textContent = `${Math.round(t)}°C`;
+            el.className = 'temp-chip ' + (t >= 85 ? 'hot' : t >= 70 ? 'warm' : 'ok');
+        };
+        setTemp('cpu-temp', data.cpu_temp);
+        if (data.gpu_percent !== undefined) {
+            $('gpu-metric').classList.remove('hidden');
+            $('gpu-num').textContent = `${Math.round(data.gpu_percent)}%`;
+            $('gpu-mem').textContent = `${data.gpu_mem_used_gb}/${data.gpu_mem_total_gb} GB`;
+            $('gpu-bar').style.width = `${data.gpu_percent}%`;
+            setTemp('gpu-temp', data.gpu_temp);
+        }
+        if (data.net_down_mbs !== undefined) {
+            const fmtNet = (mbs) => mbs >= 1 ? `${mbs.toFixed(1)} MB/s` : `${Math.round(mbs * 1000)} KB/s`;
+            $('net-down').textContent = fmtNet(data.net_down_mbs);
+            $('net-up').textContent = fmtNet(data.net_up_mbs);
+        }
+        if (data.disk_used_gb !== undefined) {
+            $('disk-num').textContent = `${data.disk_used_gb}/${data.disk_total_gb} GB`;
+        }
+        if (data.uptime) {
+            $('uptime-clock').textContent = data.uptime;
+            $('uptime-mini').textContent = data.uptime;
         }
     };
 
-    // Send Message Handler
+    // ---------- Clima ----------
+    window.updateWeather = function (data) {
+        if (!data) return;
+        if (data.temp) { $('weather-temp').textContent = data.temp; $('top-temp').textContent = data.temp; }
+        if (data.city) { $('weather-city').textContent = data.city; $('top-city').textContent = data.city; }
+        if (data.desc) $('weather-desc').textContent = data.desc;
+        if (data.humidity) $('weather-humidity').textContent = data.humidity;
+        if (data.wind) $('weather-wind').textContent = data.wind;
+        if (data.feels_like) $('weather-feels').textContent = data.feels_like;
+    };
+
+    // ---------- Estado da voz -> olho + HUD ----------
+    const DEFAULT_LABEL = { listening: 'Escutando comandos...', speaking: 'Falando...', processing: 'Processando...', idle: 'Pronto' };
+    window.setVoiceState = function (state, text) {
+        if (!DEFAULT_LABEL[state]) state = 'idle';
+        if (window.jarvisEye) window.jarvisEye.setState(state);
+        voiceStatusTextEl.textContent = text || DEFAULT_LABEL[state];
+        document.body.dataset.state = state;
+    };
+
+    window.updateGestureStatus = function (gestureText) {
+        if (gestureText) $('gesture-badge').textContent = gestureText;
+    };
+
+    // ---------- Envio de comandos ----------
     function handleSendMessage(customText) {
         const text = (customText || chatInputEl.value).trim();
         if (!text) return;
-        
         window.addMessage('user', text);
         if (!customText) chatInputEl.value = '';
-
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.process_user_message(text);
+        if (api()) {
+            Promise.resolve(api().process_user_message(text)).then((answer) => {
+                if (answer) window.addMessage('jarvis', answer);
+            });
         }
     }
 
-    btnSendEl.addEventListener('click', () => handleSendMessage());
-    chatInputEl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') handleSendMessage();
-    });
+    $('btn-send').addEventListener('click', () => handleSendMessage());
+    chatInputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSendMessage(); });
+    document.querySelectorAll('.cmd-pill').forEach((pill) =>
+        pill.addEventListener('click', () => handleSendMessage(pill.dataset.cmd)));
 
-    btnClearChatEl.addEventListener('click', () => {
+    // "/" foca a barra de comando, Esc tira o foco / fecha o modal
+    document.addEventListener('keydown', (e) => {
+        if (e.key === '/' && document.activeElement !== chatInputEl && !e.target.matches('input, select, textarea')) {
+            e.preventDefault();
+            chatInputEl.focus();
+        } else if (e.key === 'Escape') {
+            closeModal();
+            chatInputEl.blur();
+        }
+    });
+    $('ctrl-keyboard').addEventListener('click', () => chatInputEl.focus());
+
+    $('btn-clear-chat').addEventListener('click', () => {
         chatMessagesEl.innerHTML = '';
+        transcript.length = 0;
     });
 
-    // Quick Command Pills Event Listener
-    document.querySelectorAll('.cmd-pill').forEach(pill => {
-        pill.addEventListener('click', () => {
-            const cmd = pill.getAttribute('data-cmd');
-            if (cmd) handleSendMessage(cmd);
-        });
+    $('btn-export-chat').addEventListener('click', () => {
+        const blob = new Blob([transcript.join('\n') || '(conversa vazia)'], { type: 'text/plain;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `jarvis-conversa-${new Date().toISOString().slice(0, 10)}.txt`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
 
-    // Profile Switcher Pill
-    profilePillEl.addEventListener('click', () => {
+    // Microfone: só visual por enquanto (o Python não expõe liga/desliga)
+    $('ctrl-mic').addEventListener('click', (e) => e.currentTarget.classList.toggle('active'));
+
+    // ---------- Perfil ----------
+    $('profile-pill').addEventListener('click', () => {
         currentProfileIdx = (currentProfileIdx + 1) % profiles.length;
-        const newProfile = profiles[currentProfileIdx];
-        profileNameEl.textContent = newProfile;
-
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.set_profile(newProfile);
-        }
-        window.addMessage('jarvis', `Perfil alterado para: ${newProfile}`);
+        const p = profiles[currentProfileIdx];
+        $('profile-name').textContent = p;
+        if (api()) api().set_profile(p);
+        window.addMessage('jarvis', `Perfil alterado para ${p}.`);
     });
 
-    // Settings Modal Open / Close
-    btnSettingsEl.addEventListener('click', () => {
-        settingsModalEl.classList.remove('hidden');
+    // ---------- Configurações ----------
+    const modal = $('settings-modal');
+    const settingVoiceEl = $('setting-voice');
+    function closeModal() { modal.classList.add('hidden'); }
+    $('btn-settings').addEventListener('click', () => modal.classList.remove('hidden'));
+    $('btn-close-modal').addEventListener('click', closeModal);
+    $('btn-cancel-settings').addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    $('setting-smoothing').addEventListener('input', (e) => {
+        $('smoothing-val-label').textContent = `Nível ${e.target.value}`;
     });
 
-    function closeModal() {
-        settingsModalEl.classList.add('hidden');
-    }
-
-    btnCloseModalEl.addEventListener('click', closeModal);
-    btnCancelSettingsEl.addEventListener('click', closeModal);
-
-    settingSmoothingEl.addEventListener('input', (e) => {
-        smoothingValLabelEl.textContent = `Nível ${e.target.value}`;
-    });
-
-    // Mostra o campo de Voice ID só quando ElevenLabs está selecionado
     function syncElevenVoiceIdVisibility() {
-        elevenVoiceIdGroupEl.classList.toggle('hidden', settingVoiceEl.value !== 'ElevenLabs');
+        $('elevenlabs-voice-id-group').classList.toggle('hidden', settingVoiceEl.value !== 'ElevenLabs');
     }
     settingVoiceEl.addEventListener('change', syncElevenVoiceIdVisibility);
     syncElevenVoiceIdVisibility();
 
-    btnSaveSettingsEl.addEventListener('click', () => {
-        const newCity = settingCityEl.value.trim() || "Maringá";
-        const newProfile = settingProfileEl.value;
-        const newVoice = settingVoiceEl.value;
-        const newSmoothing = parseInt(settingSmoothingEl.value);
-        const newElevenVoiceId = settingElevenVoiceIdEl.value.trim();
-
-        profileNameEl.textContent = newProfile;
-
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.save_settings({
-                city: newCity,
-                profile: newProfile,
-                voice: newVoice,
-                elevenlabs_voice_id: newElevenVoiceId,
-                smoothing: newSmoothing
+    $('btn-save-settings').addEventListener('click', () => {
+        const city = $('setting-city').value.trim() || 'Maringá';
+        const profile = $('setting-profile').value;
+        $('profile-name').textContent = profile;
+        currentProfileIdx = Math.max(0, profiles.indexOf(profile));
+        if (api()) {
+            api().save_settings({
+                city,
+                profile,
+                voice: settingVoiceEl.value,
+                elevenlabs_voice_id: $('setting-elevenlabs-voice-id').value.trim(),
+                smoothing: parseInt($('setting-smoothing').value, 10),
             });
         }
-
-        window.addMessage('jarvis', `Configurações salvas! Cidade: ${newCity}, Perfil: ${newProfile}`);
+        window.addMessage('jarvis', `Configurações salvas. Cidade: ${city}, perfil: ${profile}.`);
         closeModal();
     });
 
-    // Camera & Gesture Toggle Handler
-    function toggleCameraGestures() {
-        cameraActive = !cameraActive;
+    // ---------- Câmera & gestos ----------
+    const gesturesPill = $('pill-gestures');
+    let frameTimer = null;
 
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.toggle_gestures(cameraActive);
-        }
-
-        if (cameraActive) {
-            cameraPlaceholder.classList.add('hidden');
-            cameraStream.classList.remove('hidden');
-            gestureStatusBar.classList.remove('hidden');
-            btnToggleCam.style.color = "#00f0ff";
-            ctrlCam.classList.add('active');
-        } else {
-            cameraPlaceholder.classList.remove('hidden');
-            cameraStream.classList.add('hidden');
-            gestureStatusBar.classList.add('hidden');
-            btnToggleCam.style.color = "";
-            ctrlCam.classList.remove('active');
-        }
+    function pollCameraFrame() {
+        if (!api() || !cameraActive) return;
+        api().get_camera_frame().then((src) => {
+            if (src && cameraActive) $('camera-stream').src = src;
+        });
     }
 
-    btnToggleCam.addEventListener('click', toggleCameraGestures);
-    ctrlCam.addEventListener('click', toggleCameraGestures);
+    function toggleCameraGestures() {
+        if (!api()) return;
+        Promise.resolve(api().toggle_gestures(!cameraActive)).then((running) => {
+            syncGestureUI(!!running);
+            window.addMessage('jarvis', running ? 'Controle por gestos ativado.' : 'Controle por gestos desativado.');
+        });
+    }
 
-    document.getElementById('ctrl-keyboard').addEventListener('click', () => {
-        chatInputEl.focus();
+    // Deixa a GUI igual ao estado real (os gestos também ligam/desligam por voz)
+    function syncGestureUI(running) {
+        if (gesturesPill) {
+            gesturesPill.textContent = running ? 'desativar gestos' : 'ativar gestos';
+            gesturesPill.dataset.cmd = running ? 'Desativar gestos' : 'Ativar gestos';
+        }
+        if (running === cameraActive) return;
+        cameraActive = running;
+        if (running && !frameTimer) frameTimer = setInterval(pollCameraFrame, 80);
+        if (!running && frameTimer) { clearInterval(frameTimer); frameTimer = null; $('camera-stream').src = ''; }
+        $('camera-placeholder').classList.toggle('hidden', cameraActive);
+        $('camera-stream').classList.toggle('hidden', !cameraActive);
+        $('gesture-status-bar').classList.toggle('hidden', !cameraActive);
+        $('btn-toggle-cam').style.color = cameraActive ? 'rgb(var(--accent))' : '';
+        $('ctrl-cam').classList.toggle('active', cameraActive);
+        document.querySelector('.vision').classList.toggle('on', cameraActive);
+    }
+    $('btn-toggle-cam').addEventListener('click', toggleCameraGestures);
+    $('ctrl-cam').addEventListener('click', toggleCameraGestures);
+
+    // ---------- Atualizações periódicas ----------
+    function poll() {
+        if (!api()) return;
+        api().get_system_stats().then(window.updateSystemStats);
+    }
+    function pollGestures() {
+        if (!api()) return;
+        api().get_gesture_state().then((s) => {
+            if (!s) return;
+            syncGestureUI(!!s.running);
+            window.updateGestureStatus(s.text);
+        });
+    }
+    setInterval(poll, 1000);
+    setInterval(pollGestures, 250);
+    $('refresh-stats').addEventListener('click', poll);
+    $('refresh-weather').addEventListener('click', () => {
+        if (api()) api().get_weather().then(window.updateWeather);
     });
 
-    // Periodic Stat Polling
-    setInterval(() => {
-        if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.get_system_stats().then(window.updateSystemStats);
-            window.pywebview.api.get_gesture_status().then(window.updateGestureStatus);
-        }
-    }, 1000);
+    window.setVoiceState('listening');
 });

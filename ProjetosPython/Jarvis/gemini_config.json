@@ -1,8 +1,8 @@
 {
   "enabled": true,
   "api_key_env": "GEMINI_API_KEY",
-  "model": "gemini-2.5-flash",
-  "use_google_search": true,
+  "model": "gemini-3.1-flash-lite",
+  "use_google_search": false,
   "max_history_turns": 8,
   "max_output_tokens": 500,
   "temperature": 0.9,

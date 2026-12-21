@@ -1,10 +1,13 @@
 {
   "provider": "elevenlabs",
   "edge_voice": "pt-BR-AntonioNeural",
-  "edge_rate": "+5%",
-  "edge_pitch": "+0Hz",
-  "elevenlabs_voice_id": "",
-  "elevenlabs_model": "eleven_multilingual_v2",
+  "edge_rate": "-3%",
+  "edge_pitch": "-8Hz",
+  "jarvis_fx": true,
+  "jarvis_fx_metal": 0.22,
+  "jarvis_fx_reverb": 0.14,
+  "elevenlabs_voice_id": "nPczCjzI2devNBz1zQrb",
+  "elevenlabs_model": "eleven_flash_v2_5",
   "elevenlabs_api_key_env": "ELEVENLABS_API_KEY",
   "piper_model_path": ""
 }

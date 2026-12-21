@@ -39,7 +39,7 @@ CONFIGURAÇÃO (gemini_config.json na raiz do projeto):
 {
   "enabled": true,
   "api_key_env": "GEMINI_API_KEY",
-  "model": "gemini-2.5-flash",
+  "model": "gemini-3.1-flash-lite",
   "use_google_search": true,
   "max_history_turns": 8,
   "max_output_tokens": 500,
@@ -73,6 +73,8 @@ definida em DEFAULT_PERSONA abaixo.
 """
 
 import os
+import logging
+logging.getLogger("google_genai.models").setLevel(logging.ERROR)  # aviso do AFC
 import json
 import random
 
@@ -87,7 +89,7 @@ except ImportError:
 _DEFAULT_CONFIG = {
     "enabled": True,
     "api_key_env": "GEMINI_API_KEY",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.1-flash-lite",
     "use_google_search": True,
     "max_history_turns": 8,
     "max_output_tokens": 500,
@@ -118,6 +120,10 @@ class ConversationalBrain:
         self.user_name = self.config.get("user_name", "Senhor")
         self._history = []  # lista de {"role": "user"|"model", "text": str}
 
+        # ferramentas do PC (core/pc_agent.py), ligadas pelo Jarvis.py
+        self.pc_tools = None
+        self.pc_prompt = ""
+
         self._client = None
         self._init_client()
 
@@ -141,7 +147,17 @@ class ConversationalBrain:
         self._client = None
         if not genai:
             return
-        api_key = os.environ.get(self.config.get("api_key_env", "GEMINI_API_KEY"))
+        env_name = self.config.get("api_key_env", "GEMINI_API_KEY")
+        api_key = os.environ.get(env_name)
+        if not api_key and os.name == "nt":
+            # chave salva com `setx` só aparece em processos novos; lê direto
+            # do registro pra funcionar sem reiniciar o terminal/PC
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                    api_key = winreg.QueryValueEx(k, env_name)[0]
+            except OSError:
+                api_key = None
         if not api_key:
             return
         try:
@@ -155,7 +171,7 @@ class ConversationalBrain:
     # ---------------- Gemini + busca no Google ----------------
 
     def _ask_gemini(self, text):
-        persona = self.config.get("persona") or DEFAULT_PERSONA.format(user_name=self.user_name)
+        persona = (self.config.get("persona") or DEFAULT_PERSONA.format(user_name=self.user_name)) + self.pc_prompt
 
         contents = [
             {"role": turn["role"], "parts": [{"text": turn["text"]}]}
@@ -163,22 +179,18 @@ class ConversationalBrain:
         ]
         contents.append({"role": "user", "parts": [{"text": text}]})
 
-        tools = None
-        if self.config.get("use_google_search", True):
-            tools = [genai_types.Tool(google_search=genai_types.GoogleSearch())]
-
-        gen_config = genai_types.GenerateContentConfig(
-            system_instruction=persona,
-            tools=tools,
-            temperature=self.config.get("temperature", 0.9),
-            max_output_tokens=self.config.get("max_output_tokens", 500),
-        )
-
-        response = self._client.models.generate_content(
-            model=self.config.get("model", "gemini-2.5-flash"),
-            contents=contents,
-            config=gen_config,
-        )
+        use_search = self.config.get("use_google_search", True) and not getattr(self, "_search_blocked", False)
+        try:
+            response = self._generate(persona, contents, use_search, pc_tools=True)
+        except Exception as e:
+            # Plano grátis sem cota pra busca do Google (erro 429): responde
+            # sem pesquisar e não tenta mais a busca até reiniciar o Jarvis.
+            if use_search and ("429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)):
+                print("[Jarvis Brain] Busca do Google sem cota no plano grátis - respondendo sem pesquisar.")
+                self._search_blocked = True
+                response = self._generate(persona, contents, False, pc_tools=True)
+            else:
+                raise
 
         reply_text = (getattr(response, "text", None) or "").strip()
         if not reply_text:
@@ -193,6 +205,67 @@ class ConversationalBrain:
             self._history = self._history[-max_turns:]
 
         return reply_text
+
+    def _generate(self, persona, contents, use_search, pc_tools=False):
+        tools = [genai_types.Tool(google_search=genai_types.GoogleSearch())] if use_search else None
+        if pc_tools and self.pc_tools and not use_search:
+            # o SDK chama as funções Python sozinho (automatic function calling)
+            tools = list(self.pc_tools)
+        gen_config = genai_types.GenerateContentConfig(
+            system_instruction=persona,
+            tools=tools,
+            temperature=self.config.get("temperature", 0.9),
+            max_output_tokens=self.config.get("max_output_tokens", 500),
+        )
+        return self._client.models.generate_content(
+            model=self.config.get("model", "gemini-3.1-flash-lite"),
+            contents=contents,
+            config=gen_config,
+        )
+
+    def summarize_search(self, query, results):
+        """Resume resultados de pesquisa web (core/websearch.py) numa resposta
+        curta pra ser FALADA, e guarda na memória da conversa."""
+        trechos = "\n".join(
+            f"[{i}] {r.get('title', '')}: {r.get('body', '')}" for i, r in enumerate(results[:5], 1)
+        )
+        persona = (self.config.get("persona") or DEFAULT_PERSONA.format(user_name=self.user_name)) + (
+            "\n\nVocê acabou de pesquisar na internet. Responda à pergunta do usuário usando SÓ os "
+            "resultados abaixo, em português do Brasil, em no máximo 3 frases curtas, naturais pra "
+            "serem faladas em voz alta (sem listas, links, markdown ou números de fonte). Se os "
+            "resultados não responderem, diga isso brevemente.\n\nResultados:\n" + trechos
+        )
+        response = self._generate(persona, [{"role": "user", "parts": [{"text": query}]}], False)
+        reply = (getattr(response, "text", None) or "").strip()
+        if reply:
+            self._history.append({"role": "user", "text": f"Pesquise: {query}"})
+            self._history.append({"role": "model", "text": reply})
+            max_turns = max(1, int(self.config.get("max_history_turns", 8))) * 2
+            self._history = self._history[-max_turns:]
+        return reply
+
+    def write_briefing(self, headlines, market_lines):
+        """Boletim falado de tecnologia + bolsa (core/briefing.py)."""
+        prompt = (
+            "Você é o J.A.R.V.I.S. dando um boletim rápido ao chefe logo depois de dar bom dia "
+            "(NÃO cumprimente de novo e NÃO pergunte nada no final - isso já é feito antes e depois).\n"
+            "Escreva em português do Brasil, texto corrido pra ser FALADO em voz alta, uns 20 a 30 "
+            "segundos de fala (no máximo 5 frases), elegante e direto, sem listas, markdown, emojis, "
+            "nomes de jornais ou links.\n"
+            "1) Escolha as 2 manchetes que são REALMENTE de tecnologia (ignore fofoca, celebridades, "
+            "novelas e esportes) e conte cada uma em uma frase.\n"
+            "2) Depois resuma a bolsa: Ibovespa e dólar sempre; S&P 500, Nasdaq e Bitcoin só se "
+            "chamar atenção. Arredonde os números como uma pessoa falaria (ex: 'cento e sessenta e "
+            "cinco mil pontos', 'cinco reais e sessenta e seis centavos') e diga se subiu ou caiu.\n\n"
+            "Manchetes:\n" + "\n".join(f"- {h}" for h in headlines[:15]) +
+            "\n\nMercado agora:\n" + "\n".join(f"- {m}" for m in market_lines)
+        )
+        response = self._generate(
+            "Você escreve boletins curtos e falados para um assistente pessoal.",
+            [{"role": "user", "parts": [{"text": prompt}]}],
+            False,
+        )
+        return (getattr(response, "text", None) or "").strip()
 
     def _log_sources(self, response):
         """Só imprime no console (não é falado) quais sites o Gemini

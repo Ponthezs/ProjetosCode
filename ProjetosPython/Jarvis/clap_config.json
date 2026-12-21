@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "music_url": "https://www.youtube.com/watch?v=pAgnJDJN4VA",
+  "city": "Maringá",
+  "device": "",
+  "min_peak": 8000,
+  "cooldown_sec": 8.0,
+  "briefing": true
+}
